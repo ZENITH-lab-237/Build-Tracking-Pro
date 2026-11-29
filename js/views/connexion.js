@@ -57,6 +57,8 @@ export function afficher(conteneur, _params, surConnexion) {
         <div class="connexion-logo">${logoHtml(48)}<div><strong>${esc(ent.raisonSociale)}</strong><span>${esc(ent.slogan || '')}</span></div></div>
         ${ILLUSTRATION}
         <div class="connexion-accroche">
+          <!-- Logo de l'application (logo/logo-symbole.svg), distinct du logo de l'entreprise ci-dessus -->
+          <img class="connexion-symbole" src="icons/icon.svg" alt="" width="56" height="56">
           <h1>Build Tracking Pro</h1>
           <p>Budget, achats, stocks et rapports de chantier, sur le terrain comme au bureau. Fonctionne même sans réseau.</p>
         </div>

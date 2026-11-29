@@ -609,6 +609,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .connexion-logo strong { display: block; font-size: 1.05rem; }
 .connexion-logo span { color: #9fb0c8; font-size: .86rem; }
 .connexion-dessin { width: 100%; max-height: 300px; color: #c9d4e4; }
+.connexion-symbole { display: block; margin-bottom: 14px; border-radius: 14px; }
 .connexion-accroche h1 { font-size: clamp(1.9rem, 4.5vw, 2.8rem); line-height: 1.05; letter-spacing: -0.03em; }
 .connexion-accroche p { color: #c3ccda; margin-top: 10px; max-width: 44ch; }
 @media (max-width: 899px) { .connexion-dessin { max-height: 150px; } .connexion-accroche p { display: none; } }
