@@ -12,7 +12,9 @@ import { VERSION_APP } from '../version.js';
 import { icone } from '../icones.js';
 import { formulaire } from '../ui.js';
 import { esc, toast, initiales, dateHeureFr } from '../utils.js';
-import { rafraichir, allerA, entreesMenu, appliquerTheme } from '../app.js';
+import { rafraichir, allerA, entreesMenu, appliquerTheme, changerEntreprise } from '../app.js';
+import { codeCourant } from '../plateforme.js';
+import { confirmer } from '../ui.js';
 
 export async function afficher(conteneur) {
   const u = auth.utilisateurCourant();
@@ -25,11 +27,12 @@ export async function afficher(conteneur) {
       <div>
         <h2>${esc(u.nom)}</h2>
         <p class="meta">${esc(u.fonction || auth.ROLES[u.role]?.libelle)} · ${esc(entreprise().sigle)}</p>
-        <p class="meta">Identifiant : <code>${esc(u.identifiant)}</code>${u.mdpModifieLe ? ` · mot de passe changé le ${dateHeureFr(u.mdpModifieLe)}` : ''}</p>
+        <p class="meta">Code entreprise : <code>${esc(codeCourant())}</code> · Identifiant : <code>${esc(u.identifiant)}</code>${u.mdpModifieLe ? ` · mot de passe changé le ${dateHeureFr(u.mdpModifieLe)}` : ''}</p>
       </div>
       <div class="profil-actions">
         <button class="btn btn-secondaire" id="btn-mdp" type="button">${icone('cle', 18)}Changer mon mot de passe</button>
         <button class="btn btn-danger-doux" id="btn-deconnexion" type="button">${icone('sortie', 18)}Se déconnecter</button>
+        <button class="btn btn-fantome" id="btn-changer-entreprise" type="button">${icone('entreprise', 18)}Changer d'entreprise</button>
       </div>
     </section>
 
@@ -73,6 +76,11 @@ export async function afficher(conteneur) {
   conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
     await auth.deconnecter();
     allerA('#/');
+  });
+
+  conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
+    if (!await confirmer('Se déconnecter et saisir le code d\'une autre entreprise ? Les données de chaque entreprise restent séparées et conservées sur cet appareil.', { ok: 'Changer d\'entreprise' })) return;
+    await changerEntreprise();
   });
 
   conteneur.querySelector('#btn-mdp').addEventListener('click', async () => {

@@ -14,7 +14,16 @@
  * seul js/store.js (et ce fichier) seront à modifier.
  */
 
-const NOM_BASE = 'build-tracking-pro';
+/**
+ * UNE BASE PAR ENTREPRISE CLIENTE : les données de deux entreprises ne se mélangent jamais.
+ * L'entreprise DEMO garde le nom de base des versions précédentes (ses données sont conservées).
+ */
+const BASE_HERITEE = 'build-tracking-pro';
+export function nomBasePour(code) {
+  return code === 'DEMO' ? BASE_HERITEE : `btp-entreprise-${code}`;
+}
+let nomBase = null; // base de l'entreprise ouverte (choisie avec choisirBase)
+
 // À augmenter si l'on ajoute une nouvelle collection (déclenche "onupgradeneeded")
 const VERSION_BASE = 2; // v2 : ajout des collections "parametres" et "signalements"
 
@@ -40,22 +49,55 @@ export const COLLECTIONS = [
 
 let connexion = null; // On garde la connexion ouverte pour ne pas la rouvrir à chaque fois
 
-/** Ouvre (ou crée) la base. Renvoie une promesse avec la connexion. */
+/** Choisit l'entreprise dont on va lire et écrire les données (ferme la base précédente) */
+export function choisirBase(code) {
+  if (connexion) { connexion.close(); connexion = null; }
+  nomBase = code ? nomBasePour(code) : null;
+}
+
+/** Vrai si une entreprise a été choisie (sinon, il faut d'abord saisir le code entreprise) */
+export function baseChoisie() {
+  return Boolean(nomBase);
+}
+
+/** Crée les collections manquantes (première ouverture ou nouvelle version) */
+function creerCollections(db) {
+  for (const nom of COLLECTIONS) {
+    if (!db.objectStoreNames.contains(nom)) db.createObjectStore(nom, { keyPath: 'id' });
+  }
+}
+
+/**
+ * Remplit la base d'une AUTRE entreprise (création d'une entreprise cliente),
+ * sans toucher à la base actuellement ouverte.
+ *   donnees : { collection: [documents...] }
+ */
+export function initialiserBase(code, donnees) {
+  return new Promise((resolve, reject) => {
+    const requete = indexedDB.open(nomBasePour(code), VERSION_BASE);
+    requete.onupgradeneeded = () => creerCollections(requete.result);
+    requete.onerror = () => reject(requete.error);
+    requete.onsuccess = () => {
+      const db = requete.result;
+      const noms = Object.keys(donnees);
+      const tx = db.transaction(noms, 'readwrite');
+      for (const nom of noms) for (const doc of donnees[nom]) tx.objectStore(nom).put(doc);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+/** Ouvre (ou crée) la base de l'entreprise choisie. Renvoie une promesse avec la connexion. */
 export function ouvrirBase() {
   if (connexion) return Promise.resolve(connexion);
+  if (!nomBase) return Promise.reject(new Error('Aucune entreprise choisie : saisissez le code entreprise.'));
 
   return new Promise((resolve, reject) => {
-    const requete = indexedDB.open(NOM_BASE, VERSION_BASE);
+    const requete = indexedDB.open(nomBase, VERSION_BASE);
 
     // Appelé seulement à la première ouverture ou quand VERSION_BASE augmente
-    requete.onupgradeneeded = () => {
-      const db = requete.result;
-      for (const nom of COLLECTIONS) {
-        if (!db.objectStoreNames.contains(nom)) {
-          db.createObjectStore(nom, { keyPath: 'id' });
-        }
-      }
-    };
+    requete.onupgradeneeded = () => creerCollections(requete.result);
 
     // Mise à jour BLOQUÉE : une ancienne version de l'application est encore ouverte
     // (autre onglet, ou application installée restée en arrière-plan) et garde la base.

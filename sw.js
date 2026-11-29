@@ -14,7 +14,7 @@
  * (Plus tard, l'outil Workbox pourra automatiser cette partie.)
  */
 
-const VERSION = 'btp-v0.2.1'; // garder identique à js/version.js
+const VERSION = 'btp-v0.3.0'; // garder identique à js/version.js
 
 // Liste de tous les fichiers nécessaires pour fonctionner hors ligne
 const FICHIERS = [
@@ -25,6 +25,7 @@ const FICHIERS = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './fonts/inter-latin-wght-normal.woff2',
   './fonts/inter-latin-ext-wght-normal.woff2',
   './js/app.js',
@@ -33,10 +34,12 @@ const FICHIERS = [
   './js/db.js',
   './js/diagnostic.js',
   './js/entreprise.js',
+  './js/entreprises-clientes.js',
   './js/export.js',
   './js/icones.js',
   './js/images.js',
   './js/metier.js',
+  './js/plateforme.js',
   './js/seed.js',
   './js/store.js',
   './js/sync.js',
@@ -47,6 +50,7 @@ const FICHIERS = [
   './js/views/achats.js',
   './js/views/chantier.js',
   './js/views/chantiers.js',
+  './js/views/code-entreprise.js',
   './js/views/comptes.js',
   './js/views/connexion.js',
   './js/views/entreprise.js',

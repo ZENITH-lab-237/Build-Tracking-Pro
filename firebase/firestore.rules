@@ -23,6 +23,12 @@ rules_version = '2';
 //      et à l'historique : pas aux chiffres de l'entreprise.
 //    - Le journal (historique) ne peut être ni modifié ni supprimé.
 //    - Les rôles sont vérifiés ICI, pas seulement dans l'écran.
+//
+//  PLUSIEURS ENTREPRISES CLIENTES (v0.3) — À FAIRE lors du passage à Firebase :
+//    toutes les collections ci-dessous seront rangées sous entreprises/{entrepriseId}/...
+//    et chaque règle vérifiera en plus que request.auth.token.entreprise == entrepriseId
+//    (code entreprise placé dans les "custom claims" du compte par une Cloud Function).
+//    Ainsi, un employé d'une entreprise ne peut JAMAIS lire les données d'une autre.
 // =====================================================================
 
 service cloud.firestore {

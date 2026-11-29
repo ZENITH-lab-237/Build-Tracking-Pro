@@ -71,7 +71,8 @@ const lignesBudget = [
   ...lots('ch_3', [2_000_000, 3_000_000, 14_000_000, 9_000_000, 6_000_000, 2_000_000]),
 ];
 
-const articles = [
+/** Catalogue de départ (aussi donné aux nouvelles entreprises clientes) */
+export const articles = [
   { id: 'art_ciment', nom: 'Ciment CPJ 42,5 (sac 50 kg)', unite: 'sac', seuilAlerte: 50, prixRef: 5_200 },
   { id: 'art_ha10', nom: 'Fer HA 10 (barre 12 m)', unite: 'barre', seuilAlerte: 40, prixRef: 4_800 },
   { id: 'art_ha12', nom: 'Fer HA 12 (barre 12 m)', unite: 'barre', seuilAlerte: 30, prixRef: 6_900 },
@@ -162,7 +163,10 @@ export async function chargerDonneesDemo() {
  * Au premier lancement, ou si les données de démo sont d'une ancienne version
  * (ex. comptes sans mot de passe de la version 1), on recharge la démo.
  */
-export async function chargerSiPremierLancement() {
+export async function chargerSiPremierLancement(code) {
+  // Seule l'entreprise de démonstration reçoit des données fictives.
+  // Les entreprises clientes sont préparées à leur création (js/entreprises-clientes.js).
+  if (code !== 'DEMO') return;
   const existants = await db.toutLire('utilisateurs');
   const versionLocale = Number(localStorage.getItem('btp_version_demo') || 0);
   if (!existants.length || versionLocale < VERSION_DEMO) await chargerDonneesDemo();
