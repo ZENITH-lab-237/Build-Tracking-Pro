@@ -1,0 +1,104 @@
+/**
+ * db.js — Accès "bas niveau" à la base de données locale du téléphone.
+ *
+ * On utilise IndexedDB, une base de données intégrée à tous les navigateurs.
+ * Avantages pour le terrain :
+ *   - les données restent sur le téléphone, même sans réseau ;
+ *   - elle peut stocker des photos (contrairement à localStorage, limité à ~5 Mo).
+ *
+ * Organisation : une "table" (object store) par type de document.
+ * Chaque document possède un champ "id" unique.
+ *
+ * IMPORTANT : les autres fichiers ne doivent PAS appeler ce fichier directement,
+ * sauf js/store.js. Ainsi, le jour où l'on passe à Firebase Firestore,
+ * seul js/store.js (et ce fichier) seront à modifier.
+ */
+
+const NOM_BASE = 'build-tracking-pro';
+// À augmenter si l'on ajoute une nouvelle collection (déclenche "onupgradeneeded")
+const VERSION_BASE = 1;
+
+/**
+ * Liste des collections. Elles reprennent le futur modèle Firestore
+ * (voir docs/MODELE_DONNEES.md).
+ */
+export const COLLECTIONS = [
+  'utilisateurs',   // comptes et rôles
+  'chantiers',      // informations générales de chaque chantier
+  'marges',         // montant du marché et marge : SÉPARÉ du chantier (données sensibles)
+  'lignesBudget',   // budget prévu par lot (DQE)
+  'depenses',       // coûts réels
+  'articles',       // catalogue des matériaux (ciment, fer, sable...)
+  'mouvementsStock',// entrées et sorties de stock par chantier
+  'demandesAchat',  // demandes d'achat -> validation -> commande -> réception
+  'rapports',       // rapports journaliers (avec photos)
+  'journal',        // historique des modifications (qui a fait quoi, quand)
+  'fileSync',       // file d'attente des envois vers le serveur (mode hors ligne)
+];
+
+let connexion = null; // On garde la connexion ouverte pour ne pas la rouvrir à chaque fois
+
+/** Ouvre (ou crée) la base. Renvoie une promesse avec la connexion. */
+export function ouvrirBase() {
+  if (connexion) return Promise.resolve(connexion);
+
+  return new Promise((resolve, reject) => {
+    const requete = indexedDB.open(NOM_BASE, VERSION_BASE);
+
+    // Appelé seulement à la première ouverture ou quand VERSION_BASE augmente
+    requete.onupgradeneeded = () => {
+      const db = requete.result;
+      for (const nom of COLLECTIONS) {
+        if (!db.objectStoreNames.contains(nom)) {
+          db.createObjectStore(nom, { keyPath: 'id' });
+        }
+      }
+    };
+
+    requete.onsuccess = () => {
+      connexion = requete.result;
+      resolve(connexion);
+    };
+    requete.onerror = () => reject(requete.error);
+  });
+}
+
+/**
+ * Fonction interne : exécute une opération dans une "transaction".
+ * mode = 'readonly' (lecture) ou 'readwrite' (écriture).
+ */
+async function operation(collection, mode, action) {
+  const db = await ouvrirBase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(collection, mode);
+    const table = tx.objectStore(collection);
+    const requete = action(table);
+    tx.oncomplete = () => resolve(requete?.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Renvoie tous les documents d'une collection (tableau) */
+export function toutLire(collection) {
+  return operation(collection, 'readonly', (t) => t.getAll());
+}
+
+/** Renvoie un document par son id (ou undefined s'il n'existe pas) */
+export function lire(collection, id) {
+  return operation(collection, 'readonly', (t) => t.get(id));
+}
+
+/** Crée ou remplace un document (il doit avoir un champ id) */
+export function ecrire(collection, document) {
+  return operation(collection, 'readwrite', (t) => t.put(document));
+}
+
+/** Supprime un document par son id */
+export function supprimer(collection, id) {
+  return operation(collection, 'readwrite', (t) => t.delete(id));
+}
+
+/** Vide une collection entière (utilisé pour réinitialiser la démo) */
+export function vider(collection) {
+  return operation(collection, 'readwrite', (t) => t.clear());
+}

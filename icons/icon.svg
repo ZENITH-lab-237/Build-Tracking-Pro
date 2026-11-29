@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Icône Build Tracking Pro : un casque de chantier stylisé sur fond bleu -->
+  <rect width="512" height="512" rx="96" fill="#1f3a5f"/>
+  <path d="M116 330c0-82 62-150 140-150s140 68 140 150z" fill="#f5a623"/>
+  <rect x="236" y="150" width="40" height="70" rx="12" fill="#f5a623"/>
+  <rect x="86" y="326" width="340" height="42" rx="21" fill="#f5a623"/>
+  <text x="256" y="450" font-family="Arial, sans-serif" font-size="64" font-weight="700" fill="#ffffff" text-anchor="middle">BTPro</text>
+</svg>

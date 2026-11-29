@@ -1,0 +1,299 @@
+/*
+ * styles.css — Apparence de Build Tracking Pro.
+ *
+ * Principes (cahier des charges terrain) :
+ *   - pensé d'abord pour le TÉLÉPHONE (mobile first), puis élargi pour l'ordinateur ;
+ *   - GROS boutons (au moins 48 px de haut) faciles à toucher avec des gants ou en plein soleil ;
+ *   - contrastes forts, texte de 16 px minimum ;
+ *   - une couleur d'état est toujours accompagnée d'une icône ET d'un mot.
+ *
+ * Les couleurs sont regroupées dans les "variables" ci-dessous : pour changer
+ * la charte graphique, il suffit de modifier ce bloc.
+ */
+
+:root {
+  --bleu: #1f3a5f;          /* couleur principale (en-tête, boutons) */
+  --bleu-clair: #e8eef6;
+  --orange: #f5a623;        /* rappel "chantier" */
+  --fond: #f4f5f7;
+  --carte: #ffffff;
+  --texte: #1b1f24;
+  --texte-doux: #5a6470;
+  --bordure: #dde1e6;
+
+  /* Couleurs d'état (toujours avec icône + texte) */
+  --ok: #0a7d1f;            --ok-fond: #e4f5e7;
+  --attention: #8a5a00;     --attention-fond: #fff3d6;  --attention-jauge: #fbb315;
+  --critique: #b3261e;      --critique-fond: #fde7e7;   --critique-jauge: #dc3c3d;
+  --info: #1f5fa8;          --info-fond: #e3eefb;
+  --neutre-jauge: #5b7ba3;
+
+  --rayon: 12px;
+  --ombre: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --hauteur-nav: 64px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--texte);
+  background: var(--fond);
+}
+
+h1 { font-size: 1.45rem; margin: 0.4rem 0; }
+h2 { font-size: 1.1rem; margin: 1.2rem 0 0.5rem; }
+.carte h2:first-child { margin-top: 0; }
+a { color: var(--bleu); }
+
+/* ---------- En-tête ---------- */
+.entete {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: var(--bleu); color: #fff;
+}
+.entete-titre { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.logo { font-size: 1.4rem; }
+
+.badge-sync {
+  border: 0; border-radius: 999px; padding: 6px 12px;
+  font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  background: rgba(255, 255, 255, 0.15); color: #fff;
+}
+.badge-sync.hors-ligne { background: var(--critique-fond); color: var(--critique); }
+.badge-sync.attente { background: var(--attention-fond); color: var(--attention); }
+.badge-sync.ok { background: rgba(255, 255, 255, 0.15); }
+
+/* ---------- Zone principale ---------- */
+.contenu {
+  max-width: 900px; margin: 0 auto;
+  padding: 12px 14px calc(var(--hauteur-nav) + 24px);
+  outline: none;
+}
+.chargement { text-align: center; color: var(--texte-doux); padding: 40px 0; }
+.sous-titre { color: var(--texte-doux); margin: 0 0 12px; }
+.aide { color: var(--texte-doux); font-size: 0.9rem; margin: 6px 0; }
+.retour { display: inline-block; margin-bottom: 6px; text-decoration: none; font-weight: 600; }
+
+/* ---------- Barre de navigation du bas ---------- */
+.nav-bas {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+  display: flex; justify-content: space-around;
+  height: calc(var(--hauteur-nav) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--carte); border-top: 1px solid var(--bordure);
+}
+.nav-bas a {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-decoration: none; color: var(--texte-doux); font-size: 0.75rem; font-weight: 600;
+}
+.nav-bas a.actif { color: var(--bleu); background: var(--bleu-clair); }
+.nav-icone { font-size: 1.5rem; line-height: 1.1; }
+
+/* ---------- Cartes ---------- */
+.carte {
+  background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre);
+  padding: 14px; margin-bottom: 12px;
+}
+.carte-lien { display: block; text-decoration: none; color: inherit; }
+.carte-lien:active { background: var(--bleu-clair); }
+.carte.vide { text-align: center; color: var(--texte-doux); }
+.carte.avertissement { background: var(--attention-fond); color: #4d3300; }
+.carte-sensible { border: 2px dashed var(--orange); }
+
+.ligne-titre { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mini-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--texte-doux); font-size: 0.88rem; margin-top: 6px; }
+.extrait { margin: 6px 0 0; color: var(--texte); white-space: pre-line; }
+.texte-long { white-space: pre-line; }
+.texte-critique { color: var(--critique); }
+.texte-ok { color: var(--ok); }
+
+.liste { list-style: none; padding: 0; margin: 0; }
+.element-liste { margin-bottom: 10px; }
+
+/* ---------- Pastilles d'état ---------- */
+.statut {
+  display: inline-block; border-radius: 999px; padding: 2px 10px;
+  font-size: 0.82rem; font-weight: 700; white-space: nowrap;
+}
+.statut-ok { background: var(--ok-fond); color: var(--ok); }
+.statut-attention { background: var(--attention-fond); color: var(--attention); }
+.statut-critique { background: var(--critique-fond); color: var(--critique); }
+.statut-info { background: var(--info-fond); color: var(--info); }
+.statut-neutre { background: #eceff3; color: var(--texte-doux); }
+
+/* ---------- Jauges (budget consommé, avancement) ---------- */
+.jauge {
+  height: 10px; border-radius: 999px; overflow: hidden; margin: 8px 0 2px;
+  background: #e6eaef;
+}
+.jauge-remplie { height: 100%; border-radius: 999px; }
+.jauge-remplie.ok { background: var(--ok); }
+.jauge-remplie.attention { background: var(--attention-jauge); }
+.jauge-remplie.critique { background: var(--critique-jauge); }
+.jauge-remplie.neutre { background: var(--neutre-jauge); }
+.barre-double .barre-label { font-size: 0.85rem; color: var(--texte-doux); display: block; margin-top: 6px; }
+
+/* ---------- Tuiles de chiffres clés ---------- */
+.tuiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 10px 0; }
+.tuile {
+  background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre);
+  padding: 12px; display: flex; flex-direction: column; gap: 2px;
+  text-decoration: none; color: inherit;
+}
+.tuile-label { font-size: 0.85rem; color: var(--texte-doux); }
+.tuile-valeur { font-size: 1.2rem; font-weight: 700; }
+.tuile-detail { font-size: 0.85rem; }
+
+/* ---------- Alertes ---------- */
+.liste-alertes { list-style: none; padding: 0; margin: 0 0 8px; }
+.alerte { border-radius: 10px; margin-bottom: 6px; border-left: 5px solid; }
+.alerte a { display: block; padding: 10px 12px; text-decoration: none; color: var(--texte); }
+.alerte-critique { background: var(--critique-fond); border-color: var(--critique); }
+.alerte-attention { background: var(--attention-fond); border-color: var(--attention-jauge); }
+.alerte-info { background: var(--info-fond); border-color: var(--info); }
+
+/* ---------- Boutons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 48px; padding: 10px 16px;
+  border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--bleu); color: #fff; font-size: 1rem; font-weight: 600;
+  text-decoration: none;
+}
+.btn:active { transform: scale(0.98); }
+.btn-secondaire { background: var(--bleu-clair); color: var(--bleu); }
+.btn-ok { background: var(--ok); }
+.btn-danger { background: var(--critique); }
+.btn-large { width: 100%; min-height: 56px; font-size: 1.05rem; margin: 6px 0; }
+.btn-lien { background: none; border: 0; color: var(--bleu); padding: 8px 0; font-size: 0.95rem; cursor: pointer; }
+.btn-fichier { cursor: pointer; }
+.boutons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; align-items: center; }
+.boutons .btn-large { flex: 1; }
+
+/* ---------- Grille d'actions rapides (accueil terrain) ---------- */
+.grille-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+.action {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 100px; padding: 12px; text-align: center;
+  background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre);
+  text-decoration: none; color: var(--texte); font-weight: 700;
+  border-bottom: 4px solid var(--orange);
+}
+.action:active { background: var(--bleu-clair); }
+.action-icone { font-size: 2rem; }
+
+/* ---------- Formulaires ---------- */
+.formulaire label { display: block; margin-bottom: 12px; font-weight: 600; }
+.formulaire input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+.formulaire select, .formulaire textarea,
+.choix-chantier select, #filtres select {
+  display: block; width: 100%; margin-top: 4px;
+  min-height: 48px; padding: 10px 12px;
+  border: 1px solid var(--bordure); border-radius: 10px;
+  font: inherit; font-weight: 400; background: #fff; color: var(--texte);
+}
+.formulaire textarea { min-height: 90px; resize: vertical; }
+input[type="range"] { width: 100%; height: 40px; }
+.choix-chantier { display: block; font-weight: 600; margin: 8px 0 12px; }
+.deux-colonnes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.deux-colonnes label { font-weight: 600; }
+.case { display: flex !important; align-items: center; gap: 10px; font-weight: 400 !important; min-height: 44px; }
+.case input { width: 22px; height: 22px; }
+
+/* Choix par gros boutons (météo, urgence) */
+.choix-boutons { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.choix-boutons legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.choix-boutons label {
+  flex: 1 1 40%; margin: 0 !important; display: flex !important; align-items: center; gap: 6px;
+  min-height: 48px; padding: 8px 10px; border: 2px solid var(--bordure); border-radius: 10px; cursor: pointer;
+}
+.choix-boutons label:has(input:checked) { border-color: var(--bleu); background: var(--bleu-clair); }
+.choix-boutons input { width: 20px; height: 20px; }
+.choix-boutons .gros { font-size: 1.5rem; }
+
+/* Compteur + / − */
+.compteur { display: flex; gap: 8px; margin-top: 4px; }
+.compteur .btn { width: 56px; font-size: 1.4rem; }
+.compteur input { text-align: center; font-size: 1.2rem !important; margin-top: 0 !important; }
+
+/* ---------- Onglets et filtres ---------- */
+.onglets, .filtres { display: flex; gap: 6px; overflow-x: auto; margin: 10px 0; padding-bottom: 4px; }
+.onglets a, .filtres a {
+  flex: 0 0 auto; padding: 10px 14px; border-radius: 999px; min-height: 44px;
+  background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 600; font-size: 0.92rem;
+  box-shadow: var(--ombre); display: flex; align-items: center;
+}
+.onglets a.actif, .filtres a.actif { background: var(--bleu); color: #fff; }
+
+/* ---------- Tableaux ---------- */
+.tableau-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th, td { padding: 8px 6px; border-bottom: 1px solid var(--bordure); text-align: left; vertical-align: middle; }
+th { color: var(--texte-doux); font-weight: 600; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.infos { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.infos dt { color: var(--texte-doux); }
+.infos dd { margin: 0; font-weight: 600; }
+
+.liens-menu a { display: block; padding: 14px 4px; border-bottom: 1px solid var(--bordure); text-decoration: none; font-weight: 600; }
+.liens-menu a:last-child { border-bottom: 0; }
+
+/* ---------- Photos ---------- */
+.galerie { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.galerie img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.galerie figure { position: relative; margin: 0; }
+.btn-suppr {
+  position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%;
+  border: 0; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 1rem; cursor: pointer;
+}
+
+/* ---------- Connexion ---------- */
+.connexion { max-width: 480px; margin: 20px auto; text-align: center; }
+.connexion-logo { font-size: 3.5rem; }
+.liste-profils { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.profil {
+  display: flex; align-items: center; gap: 12px; padding: 14px; min-height: 64px;
+  background: var(--carte); border: 2px solid var(--bordure); border-radius: var(--rayon);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.profil:active, .profil:hover { border-color: var(--bleu); }
+.profil-icone { font-size: 1.8rem; }
+.profil-texte { display: flex; flex-direction: column; }
+.profil-texte small { color: var(--texte-doux); }
+
+/* ---------- Messages temporaires ---------- */
+.toasts {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--hauteur-nav) + 16px + env(safe-area-inset-bottom));
+  z-index: 20; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px);
+}
+.toast { padding: 12px 16px; border-radius: 10px; color: #fff; font-weight: 600; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+.toast-ok { background: var(--ok); }
+.toast-erreur { background: var(--critique); }
+.toast-info { background: var(--info); }
+
+/* ---------- Écrans plus larges (tablette, ordinateur) ---------- */
+@media (min-width: 720px) {
+  .tuiles { grid-template-columns: repeat(4, 1fr); }
+  .grille-actions { grid-template-columns: repeat(3, 1fr); }
+  .galerie { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* ---------- Impression / PDF (rapport journalier) ---------- */
+@media print {
+  .entete, .nav-bas, .toasts, .non-imprime { display: none !important; }
+  body { background: #fff; }
+  .contenu { padding: 0; max-width: none; }
+  .carte { box-shadow: none; padding: 0; }
+  .galerie { grid-template-columns: repeat(2, 1fr); }
+  .galerie img { aspect-ratio: auto; break-inside: avoid; }
+}

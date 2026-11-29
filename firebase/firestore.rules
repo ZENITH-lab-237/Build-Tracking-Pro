@@ -1,0 +1,175 @@
+rules_version = '2';
+
+// =====================================================================
+//  Build Tracking Pro — Règles de sécurité Firestore (BROUILLON V1)
+// =====================================================================
+//  ⚠️ CE FICHIER N'EST PAS ENCORE UTILISÉ PAR LE PROTOTYPE (qui stocke
+//  les données dans le téléphone). Il prépare le passage à Firebase.
+//
+//  AVANT TOUTE VRAIE DONNÉE :
+//    1. Tester chaque rôle avec l'émulateur Firebase (firebase emulators:start).
+//    2. Faire relire ce fichier par une personne qualifiée (relecture externe).
+//
+//  Principes appliqués (document "Sécurité de la Version 1") :
+//    - Tout est INTERDIT par défaut ; on autorise seulement le nécessaire.
+//    - Un utilisateur ne voit que les chantiers dont il est membre
+//      (liste "chantiers" dans son document utilisateurs/{uid}).
+//    - Marges et montants de marché : collection séparée "marges",
+//      lisible seulement par la direction et le comptable.
+//      (Les règles protègent un document ENTIER, pas un champ.)
+//    - Le journal (historique) ne peut être ni modifié ni supprimé.
+//    - Les rôles sont vérifiés ICI, pas seulement dans l'écran.
+// =====================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Fonctions utilitaires ----------
+
+    // L'utilisateur est-il connecté ?
+    function connecte() {
+      return request.auth != null;
+    }
+
+    // Document "utilisateurs" de la personne connectée (rôle, chantiers, actif)
+    function moi() {
+      return get(/databases/$(database)/documents/utilisateurs/$(request.auth.uid)).data;
+    }
+
+    // Compte connecté ET actif (un compte désactivé ne peut plus rien faire)
+    function actif() {
+      return connecte() && moi().actif != false;
+    }
+
+    // La personne a-t-elle l'un des rôles de la liste ?
+    function aRole(roles) {
+      return actif() && moi().role in roles;
+    }
+
+    // Direction et comptable voient tous les chantiers
+    function voitTout() {
+      return aRole(['direction', 'comptable']);
+    }
+
+    // La personne fait-elle partie de l'équipe de ce chantier ?
+    function membre(chantierId) {
+      return voitTout() || (actif() && chantierId in moi().chantiers);
+    }
+
+    // Le document envoyé est bien signé par la personne connectée
+    function auteurCorrect() {
+      return request.resource.data.modifiePar == request.auth.uid;
+    }
+
+    // Interdit de changer le chantier d'un document existant
+    function chantierInchange() {
+      return request.resource.data.chantierId == resource.data.chantierId;
+    }
+
+    // ---------- Utilisateurs ----------
+    // Chacun lit son propre profil ; seule la direction gère les comptes.
+    // (Pas d'inscription libre : les comptes sont créés par l'administrateur.)
+    match /utilisateurs/{uid} {
+      allow read: if actif() && (request.auth.uid == uid || aRole(['direction']));
+      allow write: if aRole(['direction']);
+    }
+
+    // ---------- Chantiers ----------
+    match /chantiers/{chantierId} {
+      allow read: if membre(chantierId);
+      allow create, delete: if aRole(['direction']);
+      // La direction modifie tout ; conducteur et chef de chantier membres
+      // ne peuvent changer QUE l'avancement et le statut.
+      allow update: if auteurCorrect() && (
+                      aRole(['direction'])
+                      || (aRole(['conducteur', 'chef_chantier']) && membre(chantierId)
+                          && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['avancement', 'statut', 'modifieLe', 'modifiePar']))
+                    );
+    }
+
+    // ---------- Marges (SENSIBLE) ----------
+    match /marges/{chantierId} {
+      allow read: if aRole(['direction', 'comptable']);
+      allow write: if aRole(['direction']);
+    }
+
+    // ---------- Lignes de budget ----------
+    match /lignesBudget/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['direction', 'conducteur']) && membre(request.resource.data.chantierId) && auteurCorrect();
+      allow update: if aRole(['direction', 'conducteur']) && membre(resource.data.chantierId) && chantierInchange() && auteurCorrect();
+      allow delete: if aRole(['direction']);
+    }
+
+    // ---------- Dépenses ----------
+    // Le magasinier et le chef de chantier créent aussi des dépenses automatiquement
+    // lors de la réception d'une commande (voir js/metier.js).
+    match /depenses/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['direction', 'comptable', 'conducteur', 'chef_chantier', 'magasinier'])
+                    && membre(request.resource.data.chantierId)
+                    && request.resource.data.montant is number
+                    && request.resource.data.montant > 0
+                    && auteurCorrect();
+      // Une dépense saisie ne se modifie que par la direction ou le comptable (correction tracée)
+      allow update: if aRole(['direction', 'comptable']) && chantierInchange() && auteurCorrect();
+      allow delete: if aRole(['direction']);
+    }
+
+    // ---------- Catalogue d'articles ----------
+    match /articles/{id} {
+      allow read: if actif();
+      allow write: if aRole(['direction', 'magasinier']);
+    }
+
+    // ---------- Mouvements de stock ----------
+    // Un mouvement ne se modifie pas : on corrige par un mouvement inverse (traçabilité).
+    match /mouvementsStock/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['magasinier', 'chef_chantier'])
+                    && membre(request.resource.data.chantierId)
+                    && request.resource.data.type in ['entree', 'sortie']
+                    && request.resource.data.quantite is number
+                    && request.resource.data.quantite > 0
+                    && auteurCorrect();
+      allow update, delete: if false;
+    }
+
+    // ---------- Demandes d'achat ----------
+    // NB : le seuil de validation du conducteur (500 000 FCFA dans le prototype)
+    // devra aussi être vérifié ici ; à écrire et tester avec l'émulateur.
+    match /demandesAchat/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['conducteur', 'chef_chantier', 'magasinier'])
+                    && membre(request.resource.data.chantierId)
+                    && request.resource.data.statut == 'en_attente'
+                    && auteurCorrect();
+      allow update: if aRole(['direction', 'conducteur', 'magasinier', 'chef_chantier'])
+                    && membre(resource.data.chantierId) && chantierInchange() && auteurCorrect();
+      allow delete: if false;
+    }
+
+    // ---------- Rapports journaliers ----------
+    match /rapports/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['chef_chantier', 'conducteur'])
+                    && membre(request.resource.data.chantierId)
+                    && request.resource.data.auteurId == request.auth.uid;
+      // Un rapport sert de preuve : il n'est plus modifiable une fois envoyé
+      allow update, delete: if false;
+    }
+
+    // ---------- Journal (historique des modifications) ----------
+    match /journal/{id} {
+      allow read: if aRole(['direction', 'comptable']);
+      allow create: if actif() && request.resource.data.utilisateurId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---------- Tout le reste : interdit ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
