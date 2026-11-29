@@ -1,10 +1,11 @@
 rules_version = '2';
 
 // =====================================================================
-//  Build Tracking Pro — Règles de sécurité Firestore (BROUILLON V1)
+//  Build Tracking Pro — Règles de sécurité Firestore (BROUILLON V1, v0.2)
 // =====================================================================
 //  ⚠️ CE FICHIER N'EST PAS ENCORE UTILISÉ PAR LE PROTOTYPE (qui stocke
 //  les données dans le téléphone). Il prépare le passage à Firebase.
+//  Il reprend le tableau DROITS de js/auth.js : les deux doivent rester d'accord.
 //
 //  AVANT TOUTE VRAIE DONNÉE :
 //    1. Tester chaque rôle avec l'émulateur Firebase (firebase emulators:start).
@@ -13,10 +14,13 @@ rules_version = '2';
 //  Principes appliqués (document "Sécurité de la Version 1") :
 //    - Tout est INTERDIT par défaut ; on autorise seulement le nécessaire.
 //    - Un utilisateur ne voit que les chantiers dont il est membre
-//      (liste "chantiers" dans son document utilisateurs/{uid}).
-//    - Marges et montants de marché : collection séparée "marges",
-//      lisible seulement par la direction et le comptable.
-//      (Les règles protègent un document ENTIER, pas un champ.)
+//      (liste "chantiers" dans son document utilisateurs/{uid}),
+//      sauf les rôles qui voient tout (direction, secrétariat, directions techniques, achats, QHSE).
+//    - Marges et montants de marché : collection séparée "marges"
+//      (DG, DAF, comptable). Les règles protègent un document ENTIER, pas un champ.
+//    - Les équipes de chantier ne lisent AUCUN montant (budget, dépenses, achats, stock).
+//    - Le compte de maintenance (developpeur) n'a accès qu'aux comptes, aux paramètres
+//      et à l'historique : pas aux chiffres de l'entreprise.
 //    - Le journal (historique) ne peut être ni modifié ni supprimé.
 //    - Les rôles sont vérifiés ICI, pas seulement dans l'écran.
 // =====================================================================
@@ -25,64 +29,62 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------- Fonctions utilitaires ----------
-
-    // L'utilisateur est-il connecté ?
-    function connecte() {
-      return request.auth != null;
-    }
+    function connecte() { return request.auth != null; }
 
     // Document "utilisateurs" de la personne connectée (rôle, chantiers, actif)
-    function moi() {
-      return get(/databases/$(database)/documents/utilisateurs/$(request.auth.uid)).data;
-    }
+    function moi() { return get(/databases/$(database)/documents/utilisateurs/$(request.auth.uid)).data; }
 
     // Compte connecté ET actif (un compte désactivé ne peut plus rien faire)
-    function actif() {
-      return connecte() && moi().actif != false;
-    }
+    function actif() { return connecte() && moi().actif != false; }
 
-    // La personne a-t-elle l'un des rôles de la liste ?
-    function aRole(roles) {
-      return actif() && moi().role in roles;
-    }
+    function aRole(roles) { return actif() && moi().role in roles; }
 
-    // Direction et comptable voient tous les chantiers
+    // Groupes de rôles (mêmes listes que js/auth.js)
     function voitTout() {
-      return aRole(['direction', 'comptable']);
+      return aRole(['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse']);
+    }
+    function voitMontants() {   // droit "voirBudget" : tout le monde sauf les équipes et la maintenance
+      return aRole(['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur',
+                    'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse']);
     }
 
     // La personne fait-elle partie de l'équipe de ce chantier ?
-    function membre(chantierId) {
-      return voitTout() || (actif() && chantierId in moi().chantiers);
-    }
+    function membre(chantierId) { return voitTout() || (actif() && chantierId in moi().chantiers); }
 
     // Le document envoyé est bien signé par la personne connectée
-    function auteurCorrect() {
-      return request.resource.data.modifiePar == request.auth.uid;
-    }
+    function auteurCorrect() { return request.resource.data.modifiePar == request.auth.uid; }
 
     // Interdit de changer le chantier d'un document existant
-    function chantierInchange() {
-      return request.resource.data.chantierId == resource.data.chantierId;
-    }
+    function chantierInchange() { return request.resource.data.chantierId == resource.data.chantierId; }
 
     // ---------- Utilisateurs ----------
-    // Chacun lit son propre profil ; seule la direction gère les comptes.
-    // (Pas d'inscription libre : les comptes sont créés par l'administrateur.)
+    // Chacun lit son propre profil ; DG et maintenance gèrent les comptes.
+    // (Pas d'inscription libre : les comptes sont créés par ces deux rôles.)
+    // NB : avec Firebase Authentication, les mots de passe ne seront PAS stockés ici.
     match /utilisateurs/{uid} {
-      allow read: if actif() && (request.auth.uid == uid || aRole(['direction']));
-      allow write: if aRole(['direction']);
+      allow read: if actif() && (request.auth.uid == uid || aRole(['dg', 'developpeur']));
+      // Le DG ne peut ni créer ni modifier un compte de maintenance
+      allow create, update: if aRole(['developpeur'])
+                            || (aRole(['dg']) && request.resource.data.role != 'developpeur'
+                                && (resource == null || resource.data.role != 'developpeur'));
+      allow delete: if false; // on désactive un compte, on ne le supprime jamais
+    }
+
+    // ---------- Paramètres (profil de l'entreprise : nom, logo, couleur) ----------
+    match /parametres/{id} {
+      allow read: if actif();
+      allow write: if aRole(['developpeur']);
     }
 
     // ---------- Chantiers ----------
     match /chantiers/{chantierId} {
       allow read: if membre(chantierId);
-      allow create, delete: if aRole(['direction']);
-      // La direction modifie tout ; conducteur et chef de chantier membres
+      allow create, delete: if aRole(['dg', 'directeur_technique']);
+      // DG et directeur technique modifient tout ; les autres membres autorisés
       // ne peuvent changer QUE l'avancement et le statut.
       allow update: if auteurCorrect() && (
-                      aRole(['direction'])
-                      || (aRole(['conducteur', 'chef_chantier']) && membre(chantierId)
+                      aRole(['dg', 'directeur_technique'])
+                      || (aRole(['directeur_travaux', 'conducteur', 'chef_chantier']) && membre(chantierId)
                           && request.resource.data.diff(resource.data).affectedKeys()
                              .hasOnly(['avancement', 'statut', 'modifieLe', 'modifiePar']))
                     );
@@ -90,44 +92,47 @@ service cloud.firestore {
 
     // ---------- Marges (SENSIBLE) ----------
     match /marges/{chantierId} {
-      allow read: if aRole(['direction', 'comptable']);
-      allow write: if aRole(['direction']);
+      allow read: if aRole(['dg', 'daf', 'comptable']);
+      allow write: if aRole(['dg', 'daf']);
     }
 
     // ---------- Lignes de budget ----------
     match /lignesBudget/{id} {
-      allow read: if membre(resource.data.chantierId);
-      allow create: if aRole(['direction', 'conducteur']) && membre(request.resource.data.chantierId) && auteurCorrect();
-      allow update: if aRole(['direction', 'conducteur']) && membre(resource.data.chantierId) && chantierInchange() && auteurCorrect();
-      allow delete: if aRole(['direction']);
+      allow read: if voitMontants() && membre(resource.data.chantierId);
+      allow create: if aRole(['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'])
+                    && membre(request.resource.data.chantierId) && auteurCorrect();
+      allow update: if aRole(['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'])
+                    && membre(resource.data.chantierId) && chantierInchange() && auteurCorrect();
+      allow delete: if aRole(['dg']);
     }
 
     // ---------- Dépenses ----------
-    // Le magasinier et le chef de chantier créent aussi des dépenses automatiquement
-    // lors de la réception d'une commande (voir js/metier.js).
+    // Le magasinier, le chef de chantier et les achats créent aussi des dépenses
+    // automatiquement lors de la réception d'une commande (voir js/metier.js).
     match /depenses/{id} {
-      allow read: if membre(resource.data.chantierId);
-      allow create: if aRole(['direction', 'comptable', 'conducteur', 'chef_chantier', 'magasinier'])
+      allow read: if voitMontants() && membre(resource.data.chantierId);
+      allow create: if aRole(['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur',
+                              'chef_chantier', 'responsable_materiel', 'magasinier', 'responsable_achats'])
                     && membre(request.resource.data.chantierId)
                     && request.resource.data.montant is number
                     && request.resource.data.montant > 0
                     && auteurCorrect();
-      // Une dépense saisie ne se modifie que par la direction ou le comptable (correction tracée)
-      allow update: if aRole(['direction', 'comptable']) && chantierInchange() && auteurCorrect();
-      allow delete: if aRole(['direction']);
+      // Correction d'une dépense : direction financière seulement (et tracée)
+      allow update: if aRole(['dg', 'daf', 'comptable']) && chantierInchange() && auteurCorrect();
+      allow delete: if aRole(['dg']);
     }
 
     // ---------- Catalogue d'articles ----------
     match /articles/{id} {
-      allow read: if actif();
-      allow write: if aRole(['direction', 'magasinier']);
+      allow read: if voitMontants();
+      allow write: if aRole(['dg', 'responsable_achats', 'magasinier']);
     }
 
     // ---------- Mouvements de stock ----------
     // Un mouvement ne se modifie pas : on corrige par un mouvement inverse (traçabilité).
     match /mouvementsStock/{id} {
-      allow read: if membre(resource.data.chantierId);
-      allow create: if aRole(['magasinier', 'chef_chantier'])
+      allow read: if voitMontants() && membre(resource.data.chantierId);
+      allow create: if aRole(['magasinier', 'chef_chantier', 'responsable_materiel', 'responsable_achats'])
                     && membre(request.resource.data.chantierId)
                     && request.resource.data.type in ['entree', 'sortie']
                     && request.resource.data.quantite is number
@@ -137,15 +142,17 @@ service cloud.firestore {
     }
 
     // ---------- Demandes d'achat ----------
-    // NB : le seuil de validation du conducteur (500 000 FCFA dans le prototype)
-    // devra aussi être vérifié ici ; à écrire et tester avec l'émulateur.
+    // À FAIRE avant la production : vérifier ici aussi le SEUIL de validation par rôle
+    // (conducteur 500 000, dir. travaux 2 M, dir. technique 5 M FCFA ; DAF et DG sans limite).
     match /demandesAchat/{id} {
-      allow read: if membre(resource.data.chantierId);
-      allow create: if aRole(['conducteur', 'chef_chantier', 'magasinier'])
+      allow read: if voitMontants() && membre(resource.data.chantierId);
+      allow create: if aRole(['conducteur', 'chef_chantier', 'magasinier', 'responsable_achats',
+                              'responsable_materiel', 'directeur_travaux', 'directeur_technique'])
                     && membre(request.resource.data.chantierId)
                     && request.resource.data.statut == 'en_attente'
                     && auteurCorrect();
-      allow update: if aRole(['direction', 'conducteur', 'magasinier', 'chef_chantier'])
+      allow update: if aRole(['dg', 'daf', 'directeur_technique', 'directeur_travaux', 'conducteur',
+                              'responsable_achats', 'magasinier', 'chef_chantier'])
                     && membre(resource.data.chantierId) && chantierInchange() && auteurCorrect();
       allow delete: if false;
     }
@@ -153,16 +160,31 @@ service cloud.firestore {
     // ---------- Rapports journaliers ----------
     match /rapports/{id} {
       allow read: if membre(resource.data.chantierId);
-      allow create: if aRole(['chef_chantier', 'conducteur'])
+      allow create: if aRole(['chef_chantier', 'conducteur', 'directeur_travaux', 'qhse'])
                     && membre(request.resource.data.chantierId)
                     && request.resource.data.auteurId == request.auth.uid;
       // Un rapport sert de preuve : il n'est plus modifiable une fois envoyé
       allow update, delete: if false;
     }
 
-    // ---------- Journal (historique des modifications) ----------
+    // ---------- Signalements des équipes ----------
+    match /signalements/{id} {
+      allow read: if membre(resource.data.chantierId);
+      allow create: if aRole(['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'])
+                    && membre(request.resource.data.chantierId)
+                    && request.resource.data.statut == 'ouvert'
+                    && request.resource.data.auteurId == request.auth.uid;
+      // Traitement : seulement le statut et la réponse peuvent changer
+      allow update: if aRole(['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'])
+                    && membre(resource.data.chantierId) && chantierInchange()
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['statut', 'reponse', 'traitePar', 'dateTraitement', 'modifieLe', 'modifiePar']);
+      allow delete: if false;
+    }
+
+    // ---------- Journal (historique des modifications et connexions) ----------
     match /journal/{id} {
-      allow read: if aRole(['direction', 'comptable']);
+      allow read: if aRole(['dg', 'daf', 'comptable', 'developpeur']);
       allow create: if actif() && request.resource.data.utilisateurId == request.auth.uid;
       allow update, delete: if false;
     }

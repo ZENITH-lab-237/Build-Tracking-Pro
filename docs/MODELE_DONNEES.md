@@ -5,16 +5,18 @@ Chaque collection correspond à une future collection Firestore. Tous les docume
 
 | Collection | Champs principaux | Qui lit | Remarque |
 |---|---|---|---|
-| `utilisateurs` | `nom`, `role`, `chantiers[]`, `actif` | soi-même, direction | `chantiers` = liste des chantiers dont la personne est membre |
+| `parametres` | doc `entreprise` : `raisonSociale`, `sigle`, `slogan`, `adresse`, `ville`, `telephone`, `email`, `niu`, `rccm`, `couleur`, `logo` (data URL) | tous | modifié par le compte de maintenance |
+| `utilisateurs` | `identifiant`, `nom`, `fonction`, `role`, `chantiers[]`, `actif`, `mdp{algo, iterations, sel, hash}`, `doitChangerMdp`, `tentativesEchouees`, `bloqueJusqua`, `derniereConnexion`, `jetonSession` | soi-même, DG, maintenance | `chantiers` = chantiers dont la personne est membre. Avec Firebase Auth, `mdp` et `jetonSession` disparaîtront |
 | `chantiers` | `nom`, `client`, `ville`, `dateDebut`, `dateFinPrevue`, `statut`, `avancement` (%) | membres | statut : `preparation`, `en_cours`, `suspendu`, `termine` |
 | `marges` 🔒 | `chantierId`, `montantMarche`, `margePrevuePct` | direction, comptable | **séparé** du chantier : les règles protègent un document entier |
 | `lignesBudget` | `chantierId`, `libelle`, `lot`, `montantPrevu`, `ordre` | membres | une ligne par lot du DQE |
-| `depenses` | `chantierId`, `ligneBudgetId`, `date`, `libelle`, `montant`, `fournisseur`, `demandeAchatId?` | membres | le coût « réel » = somme des dépenses |
-| `articles` | `nom`, `unite`, `seuilAlerte`, `prixRef` | tous | catalogue commun |
+| `depenses` | `chantierId`, `ligneBudgetId`, `date`, `libelle`, `montant`, `fournisseur`, `justificatif?` (photo), `demandeAchatId?` | membres | le coût « réel » = somme des dépenses |
+| `articles` | `nom`, `unite`, `seuilAlerte`, `prixRef`, `actif` | tous sauf équipes | catalogue commun (un article retiré reste dans l'historique) |
 | `mouvementsStock` | `chantierId`, `articleId`, `type` (`entree`/`sortie`), `quantite`, `date`, `motif` | membres | jamais modifié : on corrige par un mouvement inverse |
-| `demandesAchat` | `numero`, `chantierId`, `articleId`, `ligneBudgetId`, `quantite`, `prixUnitaireEstime`, `statut`, `validePar`, `quantiteRecue`, `prixUnitaireReel`, `numeroBL` | membres | statut : `en_attente` → `validee`/`refusee` → `commandee` → `livree` |
-| `rapports` | `chantierId`, `date`, `meteo`, `effectif`, `travaux`, `incidents`, `photos[]`, `position{lat,lng,precision}`, `auteurId` | membres | non modifiable une fois envoyé (valeur de preuve) |
-| `journal` | `date`, `utilisateurId`, `utilisateurNom`, `action`, `collection`, `docId`, `chantierId`, `description` | direction, comptable | ajout seulement, jamais de modification |
+| `demandesAchat` | `numero`, `chantierId`, `articleId`, `ligneBudgetId`, `quantite`, `prixUnitaireEstime`, `statut`, `validePar`, `fournisseur`, `numeroBC`, `quantiteRecue`, `prixUnitaireReel`, `numeroBL` | membres | statut : `en_attente` → `validee`/`refusee` → `commandee` → `livree` |
+| `rapports` | `chantierId`, `date`, `meteo`, `effectif`, `travaux`, `incidents`, `securite{epi, balisage, accident, observations}`, `photos[]`, `position{lat,lng,precision}`, `auteurId` | membres | non modifiable une fois envoyé (valeur de preuve) |
+| `signalements` | `chantierId`, `type` (`materiel`/`besoin`/`securite`/`autre`), `urgence`, `titre`, `description`, `photos[]`, `statut` (`ouvert`/`traite`), `reponse`, `traitePar`, `auteurId` | membres | remontés par les équipes |
+| `journal` | `date`, `utilisateurId`, `utilisateurNom`, `action` (`creation`, `modification`, `suppression`, `connexion`, `echec_connexion`), `collection`, `docId`, `chantierId`, `description` | DG, DAF, comptable, maintenance | ajout seulement, jamais de modification |
 | `fileSync` | `collection`, `docId`, `operation`, `envoye`, `envoyeLe` | (local) | file d'attente du téléphone, pas une collection serveur |
 
 ## Calculs (dans `js/metier.js`)
@@ -31,5 +33,12 @@ Chaque collection correspond à une future collection Firestore. Tous les docume
 | Alerte budget | 80 % | `metier.js` |
 | Écart de dérapage | 10 points | `metier.js` |
 | Alerte « pas de rapport » | 2 jours | `metier.js` |
-| Validation d'achat par le conducteur | ≤ 500 000 FCFA | `auth.js` |
+| Validation d'achat | conducteur ≤ 500 000 · dir. travaux ≤ 2 M · dir. technique ≤ 5 M · DAF et DG sans limite (FCFA) | `auth.js` |
+| Blocage après échecs de connexion | 5 essais → 5 min | `auth.js` |
+| Longueur minimale du mot de passe | 10 caractères (majuscule, minuscule, chiffre, symbole) | `auth.js` |
 | Déconnexion automatique | 30 min d'inactivité | `auth.js` |
+
+## Alertes calculées (`calculerAlertes`)
+
+Lignes de budget ≥ 80 % ou ≥ 100 % · dérapage (budget > avancement + 10 pts) · stock bas · pas de rapport depuis 2 jours ·
+achats à valider · achats validés non commandés depuis 3 jours · accident ou équipements de protection non portés sur 7 jours.

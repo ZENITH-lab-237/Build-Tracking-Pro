@@ -1,64 +1,96 @@
 /**
- * views/parametres.js — Menu "Plus" : profil, synchronisation, outils de démonstration.
+ * views/parametres.js — "Mon compte" (menu "Plus" sur téléphone).
+ *
+ * Contient : le profil de la personne connectée, le changement de mot de passe,
+ * l'accès aux autres écrans, la synchronisation, le thème d'affichage et la déconnexion.
  */
 
 import * as auth from '../auth.js';
 import { nombreEnAttente, synchroniser, simulerHorsLigne, simulationActive, estEnLigne } from '../sync.js';
-import { chargerDonneesDemo } from '../seed.js';
-import { esc, toast } from '../utils.js';
-import { rafraichir, allerA } from '../app.js';
-
-const VERSION_APP = '0.1.0 (prototype)';
+import { entreprise } from '../entreprise.js';
+import { VERSION_APP } from '../version.js';
+import { icone } from '../icones.js';
+import { formulaire } from '../ui.js';
+import { esc, toast, initiales, dateHeureFr } from '../utils.js';
+import { rafraichir, allerA, entreesMenu, appliquerTheme } from '../app.js';
 
 export async function afficher(conteneur) {
   const u = auth.utilisateurCourant();
   const attente = await nombreEnAttente();
+  const theme = localStorage.getItem('btp_theme') || 'auto';
 
   conteneur.innerHTML = `
-    <h1>☰ Plus</h1>
+    <section class="carte profil-carte">
+      <span class="avatar avatar-grand">${esc(initiales(u.nom))}</span>
+      <div>
+        <h2>${esc(u.nom)}</h2>
+        <p class="meta">${esc(u.fonction || auth.ROLES[u.role]?.libelle)} · ${esc(entreprise().sigle)}</p>
+        <p class="meta">Identifiant : <code>${esc(u.identifiant)}</code>${u.mdpModifieLe ? ` · mot de passe changé le ${dateHeureFr(u.mdpModifieLe)}` : ''}</p>
+      </div>
+      <div class="profil-actions">
+        <button class="btn btn-secondaire" id="btn-mdp" type="button">${icone('cle', 18)}Changer mon mot de passe</button>
+        <button class="btn btn-danger-doux" id="btn-deconnexion" type="button">${icone('sortie', 18)}Se déconnecter</button>
+      </div>
+    </section>
 
-    <div class="carte">
-      <h2>${auth.ROLES[u.role].icone} ${esc(u.nom)}</h2>
-      <p>${esc(auth.ROLES[u.role].libelle)}</p>
-      <button class="btn btn-danger" id="btn-deconnexion" type="button">🚪 Se déconnecter</button>
-    </div>
+    <div class="grille-formulaire">
+      <nav class="carte liens-menu" aria-label="Tous les écrans">
+        <h3>Écrans</h3>
+        ${entreesMenu().map((m) => `<a href="#/${m.chemin}">${icone(m.icone)}<span>${esc(m.texte)}</span>${icone('droite', 18)}</a>`).join('')}
+      </nav>
 
-    <nav class="carte liens-menu" aria-label="Autres écrans">
-      <a href="#/chantiers">🏗️ Chantiers</a>
-      <a href="#/stocks">📦 Stock</a>
-      <a href="#/rapports">📝 Rapports journaliers</a>
-      ${auth.peut('voirHistorique') ? '<a href="#/historique">🕘 Historique des modifications</a>' : ''}
-    </nav>
+      <div>
+        <section class="carte">
+          <h3>${icone('synchro', 18)} Synchronisation</h3>
+          <dl class="infos">
+            <dt>Réseau</dt><dd>${estEnLigne() ? 'Connecté' : 'Hors ligne'}</dd>
+            <dt>Saisies en attente</dt><dd>${attente}</dd>
+          </dl>
+          <button class="btn btn-secondaire btn-petit" id="btn-sync" type="button">${icone('synchro', 16)}Synchroniser maintenant</button>
+          <label class="interrupteur"><input type="checkbox" id="simul-hors-ligne" ${simulationActive() ? 'checked' : ''}>
+            <span>Simuler l'absence de réseau (démonstrations et tests)</span></label>
+          <p class="aide">Toutes les saisies sont d'abord gardées sur cet appareil, puis envoyées dès que le réseau revient.</p>
+        </section>
 
-    <div class="carte">
-      <h2>🔄 Synchronisation</h2>
-      <p>Réseau : <strong>${estEnLigne() ? '✅ connecté' : '📴 hors ligne'}</strong></p>
-      <p>Saisies en attente d'envoi : <strong>${attente}</strong></p>
-      <button class="btn btn-secondaire" id="btn-sync" type="button">Synchroniser maintenant</button>
-      <label class="case">
-        <input type="checkbox" id="simul-hors-ligne" ${simulationActive() ? 'checked' : ''}>
-        Simuler l'absence de réseau (pour les démonstrations et tests)
-      </label>
-      <p class="aide">Toutes les saisies sont d'abord gardées sur ce téléphone, puis envoyées dès que le réseau revient.</p>
-    </div>
+        <section class="carte">
+          <h3>${icone('palette', 18)} Affichage</h3>
+          <div class="segmente" role="radiogroup" aria-label="Thème">
+            ${[['auto', 'Automatique'], ['clair', 'Clair'], ['sombre', 'Sombre']].map(([v, t]) => `
+              <label><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}
+          </div>
+          <p class="aide">Automatique : suit le réglage du téléphone. Le thème sombre économise la batterie.</p>
+        </section>
 
-    <div class="carte">
-      <h2>🧪 Démonstration</h2>
-      <p class="aide">Remet les données fictives de départ. Toutes les saisies faites sur ce téléphone seront effacées.</p>
-      <button class="btn btn-danger" id="btn-reset" type="button">♻️ Réinitialiser les données de démo</button>
-    </div>
-
-    <div class="carte">
-      <h2>ℹ️ À propos</h2>
-      <p>Build Tracking Pro (anciennement AGENTA BTP) — version ${VERSION_APP}</p>
-      <p class="aide">Prototype : données stockées uniquement sur cet appareil, aucune donnée réelle.
-        Pour l'installer : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
+        <section class="carte">
+          <h3>${icone('info', 18)} À propos</h3>
+          <p>Build Tracking Pro (anciennement AGENTA BTP) · version ${esc(VERSION_APP)}</p>
+          <p class="aide">Prototype : les données restent sur cet appareil. Pour installer l'application : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
+        </section>
+      </div>
     </div>
   `;
 
-  conteneur.querySelector('#btn-deconnexion').addEventListener('click', () => {
-    auth.deconnecter();
+  conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
+    await auth.deconnecter();
     allerA('#/');
+  });
+
+  conteneur.querySelector('#btn-mdp').addEventListener('click', async () => {
+    const ok = await formulaire({
+      titre: 'Changer mon mot de passe',
+      ok: 'Enregistrer',
+      html: `
+        <label class="champ"><span>Mot de passe actuel</span><input type="password" name="ancien" autocomplete="current-password" required></label>
+        <label class="champ"><span>Nouveau mot de passe</span><input type="password" name="nouveau" autocomplete="new-password" required></label>
+        <label class="champ"><span>Confirmer le nouveau mot de passe</span><input type="password" name="confirmation" autocomplete="new-password" required></label>
+        <p class="aide">Au moins 10 caractères, avec majuscules, minuscules, chiffres et un symbole.</p>`,
+      // La vérification et l'enregistrement se font dans la fenêtre, pour afficher l'erreur sur place
+      valider: async (v) => {
+        if (v.nouveau !== v.confirmation) return 'Les deux nouveaux mots de passe ne sont pas identiques.';
+        try { await auth.changerMotDePasse(v.ancien, v.nouveau); return ''; } catch (err) { return err.message; }
+      },
+    });
+    if (ok) { toast('Mot de passe modifié'); rafraichir(); }
   });
 
   conteneur.querySelector('#btn-sync').addEventListener('click', async () => {
@@ -74,11 +106,8 @@ export async function afficher(conteneur) {
     setTimeout(rafraichir, 300);
   });
 
-  conteneur.querySelector('#btn-reset').addEventListener('click', async () => {
-    if (!confirm('Effacer toutes les saisies et recharger les données de démonstration ?')) return;
-    await chargerDonneesDemo();
-    auth.deconnecter();
-    toast('Données de démonstration rechargées');
-    allerA('#/');
-  });
+  conteneur.querySelectorAll('[name="theme"]').forEach((r) => r.addEventListener('change', () => {
+    localStorage.setItem('btp_theme', r.value);
+    appliquerTheme(r.value);
+  }));
 }
