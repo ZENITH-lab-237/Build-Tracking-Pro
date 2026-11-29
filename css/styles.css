@@ -789,3 +789,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .non-joignables { font-size: .86rem; color: var(--texte-doux); border-top: 1px solid var(--filet); padding-top: 10px; }
 .non-joignables summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .non-joignables ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.mode-messagerie { margin: 0; padding: 6px 12px; font-size: .74rem; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--filet); }
+.mode-messagerie.en-ligne { color: var(--ok); background: var(--ok-fond); }
+.mode-messagerie.hors-ligne { color: var(--attention); background: var(--attention-fond); }
+.mode-messagerie.local { color: var(--texte-doux); background: var(--surface-2); }

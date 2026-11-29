@@ -19,6 +19,7 @@ import { esc, fcfa, dateFr, aujourdhui, niveauBudget, pastille, toast, options, 
 import { exporterCsv, lireCsv, lireMontant } from '../export.js';
 import { rafraichir, etatVide } from '../app.js';
 import { STATUTS_CHANTIER } from './chantiers.js';
+import * as serveur from '../serveur.js';
 import { METEOS } from './rapport.js';
 
 export async function afficher(conteneur, { id, query }) {
@@ -421,8 +422,11 @@ async function ongletInfos(zone, chantier) {
       const aura = Boolean(v[`m_${u.id}`]);
       if (avait === aura) continue;
       const liste = aura ? [...(u.chantiers || []), chantier.id] : (u.chantiers || []).filter((c) => c !== chantier.id);
-      await store.enregistrer('utilisateurs', { ...u, chantiers: liste },
+      const modifie = await store.enregistrer('utilisateurs', { ...u, chantiers: liste },
         `${u.nom} ${aura ? 'ajouté(e) à' : 'retiré(e) de'} l'équipe « ${chantier.nom} »`);
+      // Les chantiers comptent pour la messagerie (groupes, règles) : on les recopie sur le serveur
+      const probleme = await serveur.synchroniserCompte(modifie);
+      if (probleme) toast(`Serveur : ${probleme}`, 'info');
     }
     toast('Équipe enregistrée');
     rafraichir();

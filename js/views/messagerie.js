@@ -10,7 +10,6 @@
  * Qui peut écrire à qui : voir js/messagerie-regles.js.
  */
 
-import * as store from '../store.js';
 import * as auth from '../auth.js';
 import * as msg from '../messagerie.js';
 import { peutEnvoyer, repartirDestinataires } from '../messagerie-regles.js';
@@ -20,6 +19,7 @@ import { icone } from '../icones.js';
 import { formulaire, information } from '../ui.js';
 import { esc, toast, initiales, dateFr, aujourdhui, $$ } from '../utils.js';
 import { allerA, etatVide } from '../app.js';
+import { SERVEUR } from '../serveur.js';
 
 /* ------------------------------------------------------------------ */
 /* Outils d'affichage                                                  */
@@ -45,6 +45,8 @@ function fondEntreprise() {
  */
 let adresses = [];
 function adresse(piece) {
+  // Fichier sur le serveur : lien signé temporaire (uniquement vers notre serveur)
+  if (typeof piece.url === 'string' && piece.url.startsWith(`${SERVEUR.url}/storage/v1/object/sign/`)) return piece.url;
   if (!(piece.blob instanceof Blob)) return '';
   // Sécurité : on impose un type sûr (jamais de page web exécutable)
   const type = piece.genre === 'audio' ? (piece.type || 'audio/webm').split(';')[0]
@@ -65,8 +67,9 @@ function libererAdresses() {
 
 export async function afficher(conteneur, { id, query }) {
   const moi = auth.utilisateurCourant();
-  await msg.preparerGroupes();
-  const utilisateurs = await store.lister('utilisateurs');
+  await msg.preparerGroupes().catch(() => {});
+  // Mode serveur : tous les comptes de l'entreprise (même créés sur un autre appareil)
+  const utilisateurs = await msg.utilisateursMessagerie();
   const personne = (uid) => utilisateurs.find((u) => u.id === uid);
   libererAdresses();
 
@@ -77,6 +80,12 @@ export async function afficher(conteneur, { id, query }) {
           <label class="recherche">${icone('recherche', 18)}<input type="search" id="conv-recherche" placeholder="Rechercher" aria-label="Rechercher une conversation"></label>
           <button class="btn btn-primaire btn-icone-texte" id="btn-nouveau-message" type="button" aria-label="Nouveau message">${icone('plus', 18)}<span>Nouveau</span></button>
         </div>
+        <p class="mode-messagerie ${msg.modeServeur() ? (navigator.onLine ? 'en-ligne' : 'hors-ligne') : 'local'}">
+          ${msg.modeServeur()
+            ? (navigator.onLine ? `${icone('nuage', 14)} En ligne : les messages arrivent sur le téléphone du destinataire`
+              : `${icone('horsLigne', 14)} Hors ligne : vos messages partiront au retour du réseau`)
+            : `${icone('info', 14)} Serveur non connecté : messages gardés sur cet appareil`}
+        </p>
         <ul class="conv-liste" id="conv-liste"></ul>
       </aside>
       <div class="fil" id="fil"></div>
@@ -104,7 +113,7 @@ export async function afficher(conteneur, { id, query }) {
     // Les conversations directes vides n'apparaissent pas (sauf celle ouverte)
     const visibles = conversations.filter((c) => c.type === 'groupe' || c.dernier || c.id === id);
     liste.innerHTML = visibles.map((c) => `
-      <li><a class="conv ${c.id === id ? 'actif' : ''}" href="#/messagerie/${esc(c.id)}" data-recherche="${esc(titreConv(c).toLowerCase())}">
+      <li><a class="conv ${c.id === id ? 'actif' : ''}" href="#/messagerie/${esc(encodeURIComponent(c.id))}" data-recherche="${esc(titreConv(c).toLowerCase())}">
         ${avatarConv(c)}
         <span class="conv-texte">
           <span class="conv-ligne"><strong>${esc(titreConv(c))}</strong><small>${c.dernier ? (c.dernier.envoyeLe.slice(0, 10) === aujourdhui() ? heure(c.dernier.envoyeLe) : dateFr(c.dernier.envoyeLe)) : ''}</small></span>
@@ -120,7 +129,7 @@ export async function afficher(conteneur, { id, query }) {
   conteneur.querySelector('#btn-nouveau-message').addEventListener('click', () => nouveauMessage(moi, utilisateurs));
 
   /* ---------- Conversation ouverte ---------- */
-  let conversation = id ? await store.obtenir('conversations', id) : null;
+  let conversation = id ? await msg.obtenirConversation(id).catch(() => null) : null;
   if (id && (!conversation || !conversation.participants.includes(moi.id))) {
     fil.innerHTML = etatVide('cadenas', 'Conversation non accessible');
     conversation = null;
@@ -150,7 +159,7 @@ export async function afficher(conteneur, { id, query }) {
             ${!mien && conversation.type === 'groupe' ? `<span class="bulle-auteur">${esc(auteur?.nom || '—')} · ${esc(auteur?.fonction || '')}</span>` : ''}
             ${(m.pieces || []).map((p, i) => pieceHtml(p, m.id, i)).join('')}
             ${m.texte ? `<p class="bulle-texte">${esc(m.texte)}</p>` : ''}
-            <span class="bulle-meta">${heure(m.envoyeLe)}${mien ? ` · ${lu}` : ''}</span>
+            <span class="bulle-meta">${heure(m.envoyeLe)}${mien ? ` · ${m.enAttenteServeur ? 'En attente d\'envoi' : lu}` : ''}</span>
           </div>
         </div>`;
     }).join('') || `<div class="fil-vide">${icone('message', 32)}<p>Aucun message. Écrivez le premier !</p></div>`;
@@ -161,7 +170,7 @@ export async function afficher(conteneur, { id, query }) {
     $$('[data-photo]', zone).forEach((b) => b.addEventListener('click', () => {
       information({ titre: 'Photo', html: `<img class="image-pleine" src="${b.querySelector('img').src}" alt="Photo envoyée">`, ok: 'Fermer' });
     }));
-    await msg.marquerLus(conversation.id, moi);
+    await msg.marquerLus(conversation.id, moi).catch(() => {});
   }
 
   function pieceHtml(p) {
@@ -201,8 +210,9 @@ export async function afficher(conteneur, { id, query }) {
         </div>` : `
         <p class="fil-interdit">${icone('cadenas', 16)} Vous ne pouvez pas écrire dans cette conversation.</p>`}
     `;
-    await dessinerMessages();
+    // La saisie est utilisable tout de suite, sans attendre le chargement des messages (réseau lent)
     if (peut) brancherCompositeur();
+    await dessinerMessages();
   }
 
   /* ---------- Saisie : texte, fichiers, vocal ---------- */
@@ -260,7 +270,12 @@ export async function afficher(conteneur, { id, query }) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!zoneTexte.value.trim() && !pieces.length) return;
-      await msg.envoyer(conversation, moi, { texte: zoneTexte.value, pieces });
+      try {
+        await msg.envoyer(conversation, moi, { texte: zoneTexte.value, pieces });
+      } catch (err) {
+        toast(err.message, 'erreur');
+        return;
+      }
       zoneTexte.value = '';
       zoneTexte.style.height = 'auto';
       pieces = [];
@@ -310,7 +325,9 @@ export async function afficher(conteneur, { id, query }) {
         if (!envoyerApres || secondes < 1) return;
         const type = (enregistreur.mimeType || format || 'audio/webm').split(';')[0];
         const blob = new Blob(morceaux, { type });
-        await msg.envoyer(conversation, moi, { pieces: [{ nom: `vocal-${Date.now()}.${type.includes('mp4') ? 'm4a' : 'webm'}`, type, taille: blob.size, genre: 'audio', blob, duree: Math.round(secondes) }] });
+        try {
+          await msg.envoyer(conversation, moi, { pieces: [{ nom: `vocal-${Date.now()}.${type.includes('mp4') ? 'm4a' : 'webm'}`, type, taille: blob.size, genre: 'audio', blob, duree: Math.round(secondes) }] });
+        } catch (err) { toast(err.message, 'erreur'); return; }
         await dessinerMessages();
         await dessinerListe();
       };
@@ -387,6 +404,10 @@ async function nouveauMessage(moi, utilisateurs) {
   const autre = utilisateurs.find((u) => u.id === v.destinataire);
   // Double contrôle : le destinataire doit faire partie des personnes autorisées
   if (!permis.some((p) => p.utilisateur.id === autre?.id)) { toast('Destinataire non autorisé', 'erreur'); return; }
-  const c = await msg.conversationDirecte(moi, autre);
-  allerA(`#/messagerie/${c.id}`);
+  try {
+    const c = await msg.conversationDirecte(moi, autre);
+    allerA(`#/messagerie/${encodeURIComponent(c.id)}`);
+  } catch (err) {
+    toast(err.message, 'erreur');
+  }
 }

@@ -18,6 +18,10 @@ import { icone } from '../icones.js';
 import { formulaire, confirmer, information } from '../ui.js';
 import { esc, dateHeureFr, toast, pastille, initiales, $$ } from '../utils.js';
 import { rafraichir } from '../app.js';
+import * as serveur from '../serveur.js';
+
+/** Prévient si une modification n'a pas pu être recopiée sur le serveur */
+const avertir = (message) => { if (message) toast(`Serveur : ${message}`, 'info'); };
 
 export async function afficher(conteneur) {
   const moi = auth.utilisateurCourant();
@@ -117,6 +121,10 @@ export async function afficher(conteneur) {
       identifiant: v.identifiant.trim().toLowerCase(), nom: v.nom.trim(), fonction: v.fonction.trim(), role: v.role,
       chantiers: lireChantiers(v), actif: true, doitChangerMdp: true, mdp: await auth.preparerMotDePasse(mdp),
     }, `Compte créé : ${v.nom} (${auth.ROLES[v.role].libelle})`);
+    // Le compte est aussi créé sur le serveur (connexion depuis n'importe quel téléphone, messagerie)
+    try {
+      await serveur.gererComptes('creer_compte', { compte: { local_id: u.id, identifiant: u.identifiant, nom: u.nom, fonction: u.fonction, role: u.role, chantiers: u.chantiers }, motDePasse: mdp });
+    } catch (err) { avertir(err.message); }
     await montrerMotDePasse(u, mdp);
     rafraichir();
   });
@@ -151,6 +159,7 @@ export async function afficher(conteneur) {
       const mdp = auth.motDePasseTemporaire();
       await store.enregistrer('utilisateurs', { ...u, mdp: await auth.preparerMotDePasse(mdp), doitChangerMdp: true, jetonSession: null, tentativesEchouees: 0, bloqueJusqua: null },
         `Mot de passe réinitialisé : ${u.nom}`);
+      try { await serveur.gererComptes('reinit_mdp', { local_id: u.id, motDePasse: mdp }); } catch (err) { avertir(err.message); }
       await montrerMotDePasse(u, mdp);
     } else if (action === 'debloquer') {
       await store.enregistrer('utilisateurs', { ...u, tentativesEchouees: 0, bloqueJusqua: null }, `Compte débloqué : ${u.nom}`);
@@ -159,11 +168,13 @@ export async function afficher(conteneur) {
       const activer = u.actif === false;
       if (!activer && !await confirmer(`Désactiver le compte de ${u.nom} ? La personne ne pourra plus se connecter. Son historique est conservé.`, { ok: 'Désactiver', danger: true })) return;
       await store.enregistrer('utilisateurs', { ...u, actif: activer, jetonSession: null }, `Compte ${activer ? 'réactivé' : 'désactivé'} : ${u.nom}`);
+      avertir(await serveur.synchroniserCompte({ ...u, actif: activer }));
       toast(activer ? 'Compte réactivé' : 'Compte désactivé', 'info');
     } else {
       if (soiMeme && v.role !== u.role) { toast('Vous ne pouvez pas changer votre propre rôle', 'erreur'); return; }
-      await store.enregistrer('utilisateurs', { ...u, nom: v.nom.trim(), fonction: v.fonction.trim(), role: v.role, chantiers: lireChantiers(v) },
+      const modifie = await store.enregistrer('utilisateurs', { ...u, nom: v.nom.trim(), fonction: v.fonction.trim(), role: v.role, chantiers: lireChantiers(v) },
         `Compte modifié : ${v.nom}`);
+      avertir(await serveur.synchroniserCompte(modifie));
       if (soiMeme) await auth.rechargerUtilisateur();
       toast('Compte enregistré');
     }

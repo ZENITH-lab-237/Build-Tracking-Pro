@@ -20,6 +20,16 @@
 
 import * as store from './store.js';
 import { nouvelId } from './utils.js';
+import { sessionOuverte } from './serveur.js';
+import * as distant from './messagerie-serveur.js';
+
+/**
+ * Deux modes, choisis automatiquement :
+ *   - SERVEUR (connecté à Supabase) : les messages circulent entre les téléphones ;
+ *   - LOCAL (pas de serveur joignable à la connexion) : messages gardés sur cet appareil.
+ * Les écrans n'ont pas à s'en soucier : ils appellent les mêmes fonctions.
+ */
+export const modeServeur = () => sessionOuverte();
 
 /** Taille maximale d'une pièce jointe et durée maximale d'un message vocal */
 export const TAILLE_MAX_OCTETS = 10 * 1024 * 1024; // 10 Mo
@@ -77,7 +87,7 @@ const ROLES_GROUPE_CHANTIER = ['directeur_travaux', 'directeur_technique', 'qhse
 const ROLES_GROUPE_DIRECTION = ['dg', 'daf', 'directeur_technique', 'directeur_travaux', 'comptable', 'secretaire'];
 
 /** Crée (ou met à jour la liste des membres) des groupes chantier et direction */
-export async function preparerGroupes() {
+async function preparerGroupesLocal() {
   const [chantiers, utilisateurs, existantes] = await Promise.all([
     store.lister('chantiers'),
     store.lister('utilisateurs', (u) => u.actif !== false),
@@ -112,7 +122,7 @@ export async function preparerGroupes() {
 const idDirecte = (a, b) => `dm_${[a, b].sort().join('__')}`;
 
 /** Ouvre la conversation directe avec "autre" (la crée si besoin) */
-export async function conversationDirecte(moi, autre) {
+async function conversationDirecteLocal(moi, autre) {
   const id = idDirecte(moi.id, autre.id);
   const existante = await store.obtenir('conversations', id);
   if (existante) return existante;
@@ -122,7 +132,7 @@ export async function conversationDirecte(moi, autre) {
 }
 
 /** Conversations de l'utilisateur, avec le dernier message et le nombre de non-lus */
-export async function conversationsDe(u) {
+async function conversationsDeLocal(u) {
   const [conversations, messages] = await Promise.all([
     store.lister('conversations', (c) => c.participants.includes(u.id)),
     store.lister('messages'),
@@ -138,7 +148,7 @@ export async function conversationsDe(u) {
 }
 
 /** Messages d'une conversation, du plus ancien au plus récent */
-export async function messagesDe(conversationId) {
+async function messagesDeLocal(conversationId) {
   return (await store.lister('messages', (m) => m.conversationId === conversationId))
     .sort((a, b) => a.envoyeLe.localeCompare(b.envoyeLe));
 }
@@ -148,7 +158,7 @@ export async function messagesDe(conversationId) {
  *   texte  : texte (facultatif si pièces jointes)
  *   pieces : [{ nom, type, taille, genre: 'image'|'document'|'audio', blob, duree? }]
  */
-export async function envoyer(conversation, auteur, { texte = '', pieces = [] }) {
+async function envoyerLocal(conversation, auteur, { texte = '', pieces = [] }) {
   const maintenant = new Date().toISOString();
   const message = await store.enregistrer('messages', {
     id: nouvelId('msg'),
@@ -166,14 +176,14 @@ export async function envoyer(conversation, auteur, { texte = '', pieces = [] })
 }
 
 /** Marque comme lus les messages reçus dans une conversation */
-export async function marquerLus(conversationId, u) {
+async function marquerLusLocal(conversationId, u) {
   const nonLus = (await messagesDe(conversationId)).filter((m) => m.auteurId !== u.id && !(m.luPar || []).includes(u.id));
   for (const m of nonLus) await store.enregistrer('messages', { ...m, luPar: [...(m.luPar || []), u.id] }, '', { tracer: false });
   if (nonLus.length) canal?.postMessage({ conversationId, lu: true });
 }
 
 /** Nombre total de messages non lus (pastille du menu) */
-export async function nombreNonLus(u) {
+async function nombreNonLusLocal(u) {
   if (!u) return 0;
   const mesConversations = (await store.lister('conversations', (c) => c.participants.includes(u.id))).map((c) => c.id);
   return (await store.lister('messages', (m) => mesConversations.includes(m.conversationId)
@@ -190,3 +200,50 @@ export function apercu(m) {
   if (p.genre === 'image') return 'Photo';
   return `Document : ${p.nom}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* Fonctions utilisées par les écrans (choix automatique du mode)       */
+/* ------------------------------------------------------------------ */
+export const preparerGroupes = () => (modeServeur() ? distant.preparerGroupes() : preparerGroupesLocal());
+export const conversationDirecte = (moi, autre) => (modeServeur() ? distant.conversationDirecte(moi, autre) : conversationDirecteLocal(moi, autre));
+export const conversationsDe = (u) => (modeServeur() ? distant.conversationsDe(u) : conversationsDeLocal(u));
+export const messagesDe = (id) => (modeServeur() ? distant.messagesDe(id) : messagesDeLocal(id));
+export const marquerLus = (id, u) => (modeServeur() ? distant.marquerLus(id, u) : marquerLusLocal(id, u));
+export const nombreNonLus = (u) => (modeServeur() ? distant.nombreNonLus(u) : nombreNonLusLocal(u));
+
+export async function envoyer(conversation, auteur, contenu) {
+  // Chaque conversation est envoyée par le mode d'où elle vient (serveur ou appareil)
+  if (conversation.serveur) {
+    await distant.envoyer(conversation, auteur, contenu);
+    canal?.postMessage({ conversationId: conversation.id });
+    return;
+  }
+  return envoyerLocal(conversation, auteur, contenu);
+}
+
+/** Une conversation par son identifiant */
+export async function obtenirConversation(id) {
+  if (modeServeur()) {
+    return distant.obtenirConversation(id);
+  }
+  return store.obtenir('conversations', id);
+}
+
+/** Les personnes de l'entreprise (serveur : tous les comptes, même créés sur un autre appareil) */
+export async function utilisateursMessagerie() {
+  return modeServeur() ? distant.utilisateurs() : store.lister('utilisateurs');
+}
+
+/** Démarre le temps réel et l'envoi des messages en attente quand le serveur est connecté */
+export function demarrerMessagerieServeur() {
+  const brancher = () => {
+    if (!modeServeur()) return;
+    distant.ecouter((e) => { rappels.ecran?.({ data: e }); rappels.menu?.({ data: e }); });
+    distant.viderFileAttente().then((n) => { if (n) { rappels.ecran?.({ data: {} }); rappels.menu?.({ data: {} }); } });
+  };
+  window.addEventListener('btp:serveur-connecte', brancher);
+  window.addEventListener('online', () => setTimeout(brancher, 1500));
+  brancher();
+}
+
+export const arreterMessagerieServeur = () => distant.arreterEcoute();

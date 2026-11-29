@@ -18,6 +18,7 @@
 import * as db from './db.js';
 import { nouvelId } from './utils.js';
 import { codeCourant } from './plateforme.js';
+import * as serveur from './serveur.js';
 
 /* ------------------------------------------------------------------ */
 /* Rôles                                                               */
@@ -231,12 +232,19 @@ async function tracerConnexion(u, reussite, identifiant) {
 export async function connecter(identifiant, motDePasse) {
   const id = String(identifiant || '').trim().toLowerCase();
   const comptes = await db.toutLire('utilisateurs');
-  const u = comptes.find((c) => c.identifiant === id);
+  let u = comptes.find((c) => c.identifiant === id);
   const messageGenerique = 'Identifiant ou mot de passe incorrect.';
 
+  // Compte inconnu sur CET appareil (nouveau téléphone, compte créé ailleurs) : on demande au serveur.
+  // S'il accepte, le compte est recopié sur l'appareil pour fonctionner ensuite sans réseau.
   if (!u || !u.mdp) {
-    await tracerConnexion(null, false, id);
-    throw new Error(messageGenerique);
+    const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (p && p.actif) {
+      u = await copierCompteServeur(p, motDePasse);
+    } else {
+      await tracerConnexion(null, false, id);
+      throw new Error(messageGenerique);
+    }
   }
   if (u.actif === false) throw new Error('Ce compte est désactivé. Contactez la direction.');
   if (u.bloqueJusqua && Date.now() < u.bloqueJusqua) {
@@ -244,7 +252,12 @@ export async function connecter(identifiant, motDePasse) {
     throw new Error(`Trop d'essais. Compte bloqué encore ${minutes} min.`);
   }
 
-  const calcule = await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations);
+  let calcule = await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations);
+  // Mot de passe changé sur un AUTRE appareil : le serveur connaît le nouveau.
+  if (!egal(calcule, u.mdp.hash)) {
+    const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (p && p.actif) { u = await copierCompteServeur(p, motDePasse, u); calcule = u.mdp.hash; }
+  }
   if (!egal(calcule, u.mdp.hash)) {
     const echecs = (u.tentativesEchouees || 0) + 1;
     const bloque = echecs >= MAX_ECHECS;
@@ -265,7 +278,25 @@ export async function connecter(identifiant, motDePasse) {
   await db.ecrire('utilisateurs', utilisateur);
   localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
   await tracerConnexion(u, true, id);
+  // Session serveur (messagerie, comptes partagés), ouverte en arrière-plan pour ne pas
+  // ralentir la connexion sur un réseau lent. Sans réseau, on continue sur l'appareil.
+  if (!serveur.estConnecte()) serveur.connecter(id, motDePasse, codeCourant());
   return utilisateur;
+}
+
+/**
+ * Recopie (ou met à jour) sur l'appareil un compte connu du serveur :
+ * rôle, fonction, chantiers, et l'empreinte du mot de passe (calculée ici, jamais envoyée).
+ */
+async function copierCompteServeur(p, motDePasse, existant = null) {
+  const u = {
+    ...(existant || {}),
+    id: p.local_id, identifiant: p.identifiant, nom: p.nom, fonction: p.fonction, role: p.role,
+    chantiers: p.chantiers || [], actif: p.actif, doitChangerMdp: Boolean(p.doit_changer_mdp),
+    mdp: await preparerMotDePasse(motDePasse),
+  };
+  await db.ecrire('utilisateurs', u);
+  return u;
 }
 
 /** Déconnexion : on oublie l'utilisateur et on invalide le jeton */
@@ -276,6 +307,7 @@ export async function deconnecter() {
   }
   utilisateur = null;
   localStorage.removeItem(cleSession());
+  await serveur.deconnecter();
 }
 
 /**
@@ -291,6 +323,7 @@ export async function restaurerSession() {
       && Date.now() - session.derniereActivite < DELAI_INACTIVITE_MS;
     if (!valide) { localStorage.removeItem(cleSession()); return null; }
     utilisateur = u;
+    await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     return u;
   } catch {
     localStorage.removeItem(cleSession());
@@ -320,6 +353,8 @@ export async function changerMotDePasse(ancien, nouveau, { force = false } = {})
   if (probleme) throw new Error(probleme);
   utilisateur = { ...u, mdp: await preparerMotDePasse(nouveau), doitChangerMdp: false, mdpModifieLe: new Date().toISOString() };
   await db.ecrire('utilisateurs', utilisateur);
+  // Le nouveau mot de passe est aussi enregistré sur le serveur (s'il est joignable)
+  return serveur.changerMotDePasse(nouveau);
 }
 
 /**

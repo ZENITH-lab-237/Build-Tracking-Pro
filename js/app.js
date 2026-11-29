@@ -34,7 +34,7 @@ import * as vueRapports from './views/rapports.js';
 import * as vueRapport from './views/rapport.js';
 import * as vueSignalements from './views/signalements.js';
 import * as vueMessagerie from './views/messagerie.js';
-import { nombreNonLus, surNouveauMessage } from './messagerie.js';
+import { nombreNonLus, surNouveauMessage, demarrerMessagerieServeur, arreterMessagerieServeur } from './messagerie.js';
 import * as vueHistorique from './views/historique.js';
 import * as vueComptes from './views/comptes.js';
 import * as vueEntreprise from './views/entreprise.js';
@@ -326,6 +326,7 @@ export async function ouvrirEntreprise(code) {
 
 /** Revient à l'écran du code entreprise (changer d'entreprise sur cet appareil) */
 export async function changerEntreprise() {
+  arreterMessagerieServeur();
   await auth.deconnecter();
   plateforme.oublierCode();
   plateforme.definirCodeCourant(null);
@@ -352,6 +353,14 @@ async function demarrer() {
   window.addEventListener('hashchange', router);
   // Messages lus ou reçus : la pastille du menu se met à jour
   surNouveauMessage(() => majPastilleMessagerie(), 'menu');
+  // Serveur connecté : temps réel de la messagerie et envoi des messages écrits hors ligne
+  demarrerMessagerieServeur();
+  window.addEventListener('btp:serveur-connecte', () => {
+    majPastilleMessagerie();
+    // La messagerie ouverte en mode local passe en mode serveur : on la recharge
+    // (seulement la liste : on n'interrompt jamais une conversation en cours d'écriture)
+    if (location.hash === '#/messagerie') router();
+  });
   window.addEventListener('btp:donnees-modifiees', () => majPastilleMessagerie());
   await router();
   // Démarrage réussi : on retire l'écran de secours (voir index.html)

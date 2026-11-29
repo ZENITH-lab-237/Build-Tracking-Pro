@@ -13,17 +13,23 @@
 
 import * as db from './db.js';
 import * as plateforme from './plateforme.js';
-import { preparerMotDePasse, motDePasseTemporaire, utilisateurCourant } from './auth.js';
+import { preparerMotDePasse, motDePasseTemporaire, utilisateurCourant, empreinte } from './auth.js';
+import * as serveur from './serveur.js';
 import { ENTREPRISE_DEFAUT, articles } from './seed.js';
 
 /**
  * Crée l'entreprise. Renvoie { code, identifiant, motDePasse } du Directeur général,
  * à transmettre en main propre (le mot de passe n'est affiché qu'une fois).
  */
-export async function creerEntrepriseCliente({ code, raisonSociale, sigle, ville }) {
+export async function creerEntrepriseCliente({ code, raisonSociale, sigle, ville, motDePasseMaintenance }) {
   const c = plateforme.normaliserCode(code);
   if (!plateforme.codeValide(c)) throw new Error('Code : 3 à 20 caractères (lettres, chiffres, tirets).');
   if ((await plateforme.listerEntreprises()).some((e) => e.code === c)) throw new Error(`Le code « ${c} » existe déjà.`);
+  // Le mot de passe de maintenance est redemandé : il sert à créer le même accès dans la nouvelle entreprise
+  const dev = utilisateurCourant();
+  if (dev?.mdp && (await empreinte(motDePasseMaintenance || '', dev.mdp.sel, dev.mdp.iterations)) !== dev.mdp.hash) {
+    throw new Error('Mot de passe de maintenance incorrect.');
+  }
 
   const maintenant = new Date().toISOString();
   const createur = utilisateurCourant();
@@ -40,6 +46,21 @@ export async function creerEntrepriseCliente({ code, raisonSociale, sigle, ville
     comptes.push({ ...dev, ...commun });
   }
 
+  // Sur le serveur : l'entreprise, le compte du DG et l'accès de maintenance (le code marchera sur tous les téléphones)
+  let surServeur = false;
+  let avertissement = '';
+  if (serveur.estConnecte()) {
+    try {
+      await serveur.gererComptes('creer_entreprise', { entreprise: { code: c, raisonSociale, sigle }, motDePasseDg: mdpDg, motDePasseMaintenance });
+      surServeur = true;
+    } catch (err) {
+      if (/existe déjà/.test(err.message)) throw err;
+      avertissement = err.message;
+    }
+  } else {
+    avertissement = 'Serveur injoignable : l\'entreprise n\'existe que sur cet appareil.';
+  }
+
   await db.initialiserBase(c, {
     parametres: [{ ...ENTREPRISE_DEFAUT, raisonSociale, sigle, ville: ville || ENTREPRISE_DEFAUT.ville, slogan: '', adresse: '', telephone: '', email: '', logo: '', ...commun }],
     utilisateurs: comptes,
@@ -48,5 +69,5 @@ export async function creerEntrepriseCliente({ code, raisonSociale, sigle, ville
       action: 'creation', collection: 'parametres', docId: 'entreprise', chantierId: null, description: `Entreprise cliente créée : ${raisonSociale} (${c})` }],
   });
   await plateforme.enregistrerEntreprise({ code: c, raisonSociale, sigle, actif: true, demo: false, creeLe: maintenant });
-  return { code: c, identifiant: 'dg', motDePasse: mdpDg };
+  return { code: c, identifiant: 'dg', motDePasse: mdpDg, surServeur, avertissement };
 }

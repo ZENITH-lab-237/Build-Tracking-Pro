@@ -176,7 +176,7 @@ export async function afficher(conteneur) {
               </li>`).join('')}
           </ul>
           <button class="btn btn-primaire btn-petit" id="btn-nouvelle-entreprise" type="button">${icone('plus', 16)}Nouvelle entreprise cliente</button>
-          <p class="aide">Prototype : une entreprise créée ici n'existe que sur cet appareil. Avec Firebase, le code fonctionnera sur tous les téléphones.</p>
+          <p class="aide">Avec le serveur connecté, l'entreprise et son code fonctionnent sur tous les téléphones.</p>
         </div>
 
         <h3 class="section-titre">Sauvegarde et outils</h3>
@@ -272,7 +272,9 @@ export async function afficher(conteneur) {
         <div class="grille-2">
           <label class="champ"><span>Sigle</span><input name="sigle" required maxlength="24"></label>
           <label class="champ"><span>Ville, pays</span><input name="ville" maxlength="60" value="Douala, Cameroun"></label>
-        </div>`,
+        </div>
+        <label class="champ"><span>Votre mot de passe de maintenance</span><input type="password" name="motDePasseMaintenance" required autocomplete="current-password"></label>
+        <p class="aide">Il sert à créer votre accès de maintenance dans la nouvelle entreprise (même identifiant, même mot de passe).</p>`,
       valider: async (val) => {
         try { resultat = await creerEntrepriseCliente(val); return ''; } catch (err) { return err.message; }
       },
@@ -288,7 +290,9 @@ export async function afficher(conteneur) {
           <dt>Identifiant</dt><dd><code>${esc(resultat.identifiant)}</code></dd>
           <dt>Mot de passe</dt><dd><code class="mdp">${esc(resultat.motDePasse)}</code></dd>
         </dl>
-        <p class="aide">Votre compte de maintenance fonctionne aussi dans cette entreprise (même identifiant, même mot de passe), pour régler son logo et ses couleurs.</p>`,
+        <p class="aide">Votre compte de maintenance fonctionne aussi dans cette entreprise (même identifiant, même mot de passe), pour régler son logo et ses couleurs.</p>
+        ${resultat.surServeur ? `<p class="aide">${icone('nuage', 14)} Enregistrée sur le serveur : le code fonctionne sur tous les téléphones.</p>`
+          : `<p class="message-erreur">${esc(resultat.avertissement || 'Enregistrée sur cet appareil seulement.')}</p>`}`,
     });
     rafraichir();
   });
