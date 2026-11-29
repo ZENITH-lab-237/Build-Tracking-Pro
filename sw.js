@@ -5,7 +5,8 @@
  *   - À l'installation, il télécharge et garde en cache tous les fichiers
  *     de l'application (HTML, CSS, JavaScript, icônes).
  *   - Ensuite, quand le téléphone demande un fichier, il répond depuis le cache.
- *     S'il y a du réseau, il met aussi le cache à jour en arrière-plan.
+ *   - Quand une nouvelle version est publiée (VERSION change), le navigateur installe
+ *     le nouveau service worker, qui télécharge un ensemble COMPLET et cohérent de fichiers.
  *
  * ⚠️ IMPORTANT : à chaque nouvelle version publiée, augmenter VERSION (et js/version.js)
  * pour que les téléphones récupèrent les nouveaux fichiers. Tout nouveau fichier
@@ -13,7 +14,7 @@
  * (Plus tard, l'outil Workbox pourra automatiser cette partie.)
  */
 
-const VERSION = 'btp-v0.2.0'; // garder identique à js/version.js
+const VERSION = 'btp-v0.2.1'; // garder identique à js/version.js
 
 // Liste de tous les fichiers nécessaires pour fonctionner hors ligne
 const FICHIERS = [
@@ -75,22 +76,25 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// 3. Chaque requête : réponse depuis le cache, mise à jour en arrière-plan si possible
+// 3. Chaque requête : réponse depuis le cache de CETTE version (rapide, et fonctionne sans réseau).
+//    On ne met PAS à jour les fichiers un par un : cela pourrait mélanger des fichiers
+//    de deux versions différentes et empêcher l'application de démarrer.
+//    Les mises à jour arrivent uniquement par une nouvelle VERSION (ensemble cohérent).
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return; // on ne met en cache que les lectures
+  const requete = event.request;
+  if (requete.method !== 'GET' || new URL(requete.url).origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.open(VERSION).then(async (cache) => {
-      const enCache = await cache.match(event.request, { ignoreSearch: true });
-      const depuisReseau = fetch(event.request)
-        .then((reponse) => {
-          if (reponse.ok && new URL(event.request.url).origin === self.location.origin) {
-            cache.put(event.request, reponse.clone());
-          }
-          return reponse;
-        })
-        .catch(() => enCache); // pas de réseau : on se contente du cache
-      return enCache || depuisReseau;
-    })
-  );
+  event.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const enCache = await cache.match(requete, { ignoreSearch: true });
+    if (enCache) return enCache;
+    try {
+      // Fichier absent du cache (ex. nouvelle icône) : on le demande au réseau, en revalidant
+      return await fetch(requete, { cache: 'no-cache' });
+    } catch {
+      // Pas de réseau : pour une page, on renvoie l'application elle-même
+      if (requete.mode === 'navigate') return (await cache.match('./index.html')) || Response.error();
+      return Response.error();
+    }
+  })());
 });

@@ -35,22 +35,22 @@
   color-scheme: light dark;
   --accent: #e8590c;
   --accent-texte: #fff;
-  --accent-doux: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --accent-doux: #fdebe1;                  /* remplacé ci-dessous si le navigateur sait mélanger les couleurs */
   --encre: #0f1b2d;                 /* menu latéral, titres forts */
 
-  --fond: light-dark(#f3f4f6, #0b1220);
-  --surface: light-dark(#ffffff, #121c2d);
-  --surface-2: light-dark(#f7f8fa, #18243a);
-  --texte: light-dark(#141a23, #e6eaf1);
-  --texte-doux: light-dark(#5b6574, #9aa6b8);
-  --filet: light-dark(#e3e6eb, #243149);
-  --filet-fort: light-dark(#cfd4dc, #33425e);
+  --fond: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --texte: #141a23;
+  --texte-doux: #5b6574;
+  --filet: #e3e6eb;
+  --filet-fort: #cfd4dc;
 
-  --ok: light-dark(#0b7a2a, #4cc56d);              --ok-fond: light-dark(#e6f4ea, #10301c);
-  --attention: light-dark(#8a5300, #f2b54a);       --attention-fond: light-dark(#fff2d9, #3a2a0b);  --attention-jauge: #f0a51a;
-  --critique: light-dark(#b42318, #ff7a6e);        --critique-fond: light-dark(#fdeceb, #3d1512);   --critique-jauge: #dc3c3d;
-  --info: light-dark(#1d5fb4, #7cb3ff);            --info-fond: light-dark(#e7f0fc, #10264a);
-  --neutre-jauge: light-dark(#3d5a80, #7d9cc4);
+  --ok: #0b7a2a;              --ok-fond: #e6f4ea;
+  --attention: #8a5300;       --attention-fond: #fff2d9;  --attention-jauge: #f0a51a;
+  --critique: #b42318;        --critique-fond: #fdeceb;   --critique-jauge: #dc3c3d;
+  --info: #1d5fb4;            --info-fond: #e7f0fc;
+  --neutre-jauge: #3d5a80;
 
   --rayon: 14px;
   --rayon-petit: 10px;
@@ -59,9 +59,63 @@
   --nav-h: 66px;
   --laterale-l: 264px;
   --police: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --bandeau: #0f1b2d;
+  --piste: #e8ebf0;
+}
+/* Thème sombre : automatique (réglage du téléphone) sauf si l'utilisateur a choisi "clair",
+   ou forcé si l'utilisateur a choisi "sombre". Les valeurs sont écrites deux fois pour
+   rester compatibles avec les navigateurs Android plus anciens. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --fond: #0b1220;
+  --surface: #121c2d;
+  --surface-2: #18243a;
+  --texte: #e6eaf1;
+  --texte-doux: #9aa6b8;
+  --filet: #243149;
+  --filet-fort: #33425e;
+  --ok: #4cc56d;
+  --ok-fond: #10301c;
+  --attention: #f2b54a;
+  --attention-fond: #3a2a0b;
+  --critique: #ff7a6e;
+  --critique-fond: #3d1512;
+  --info: #7cb3ff;
+  --info-fond: #10264a;
+  --neutre-jauge: #7d9cc4;
+  --bandeau: #1a2942;
+  --piste: #223049;
+  --accent-doux: #3a2418;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fond: #0b1220;
+  --surface: #121c2d;
+  --surface-2: #18243a;
+  --texte: #e6eaf1;
+  --texte-doux: #9aa6b8;
+  --filet: #243149;
+  --filet-fort: #33425e;
+  --ok: #4cc56d;
+  --ok-fond: #10301c;
+  --attention: #f2b54a;
+  --attention-fond: #3a2a0b;
+  --critique: #ff7a6e;
+  --critique-fond: #3d1512;
+  --info: #7cb3ff;
+  --info-fond: #10264a;
+  --neutre-jauge: #7d9cc4;
+  --bandeau: #1a2942;
+  --piste: #223049;
+  --accent-doux: #3a2418;
 }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Navigateurs récents : couleur douce calculée à partir de la couleur de l'entreprise */
+@supports (color: color-mix(in srgb, red 50%, white)) {
+  :root { --accent-doux: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+}
 
 /* ---------- Base ---------- */
 /* Un élément marqué "hidden" reste caché, même si une autre règle lui donne un display */
@@ -90,7 +144,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .lien-evitement:focus { left: 8px; }
 
 /* ---------- Coque : barre latérale + zone principale ---------- */
-.zone { min-height: 100dvh; display: flex; flex-direction: column; }
+.zone { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .laterale { display: none; }
 
 @media (min-width: 960px) {
@@ -133,6 +187,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
   position: sticky; top: 0; z-index: 15;
   display: flex; align-items: center; gap: 12px;
   padding: 10px clamp(14px, 3vw, 32px); padding-top: calc(10px + env(safe-area-inset-top));
+  background: var(--fond);
   background: color-mix(in srgb, var(--fond) 85%, transparent);
   backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
   border-bottom: 1px solid var(--filet);
@@ -204,7 +259,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .une, .bienvenue {
   display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap;
   padding: clamp(18px, 3vw, 26px); border-radius: calc(var(--rayon) + 4px);
-  background: light-dark(var(--encre), #1a2942); color: #fff; position: relative; overflow: hidden;
+  background: var(--bandeau); color: #fff; position: relative; overflow: hidden;
 }
 /* Filets de "plan" en fond, rappel du dessin technique */
 .une::before, .bienvenue::before {
@@ -252,7 +307,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .pastille-neutre { background: var(--surface-2); color: var(--texte-doux); border: 1px solid var(--filet); }
 
 /* ---------- Jauges ---------- */
-.jauge { height: 8px; border-radius: 999px; overflow: hidden; background: light-dark(#e8ebf0, #223049); }
+.jauge { height: 8px; border-radius: 999px; overflow: hidden; background: var(--piste); }
 .jauge-fine { height: 5px; margin: 4px 0 2px; }
 .jauge-remplie { height: 100%; border-radius: 999px; transition: width .4s ease; }
 .jauge-remplie.ok { background: var(--ok); }
@@ -525,6 +580,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .nav-bas {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
   display: flex; height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding: 0 4px env(safe-area-inset-bottom);
+  background: var(--surface);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
   border-top: 1px solid var(--filet);
