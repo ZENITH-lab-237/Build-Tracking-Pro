@@ -609,6 +609,10 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .connexion-logo strong { display: block; font-size: 1.05rem; }
 .connexion-logo span { color: #9fb0c8; font-size: .86rem; }
 .connexion-dessin { width: 100%; max-height: 300px; color: #c9d4e4; }
+.code-actuel { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--filet); font-size: .86rem; color: var(--texte-doux); }
+.code-actuel span { flex: 1; }
+.btn-lien { border: 0; background: none; color: var(--accent); font: 650 .88rem var(--police); cursor: pointer; padding: 6px 4px; }
+.saisie-code { text-transform: uppercase; letter-spacing: .12em; font-weight: 700 !important; }
 .connexion-symbole { display: block; margin-bottom: 14px; border-radius: 14px; }
 .connexion-accroche h1 { font-size: clamp(1.9rem, 4.5vw, 2.8rem); line-height: 1.05; letter-spacing: -0.03em; }
 .connexion-accroche p { color: #c3ccda; margin-top: 10px; max-width: 44ch; }

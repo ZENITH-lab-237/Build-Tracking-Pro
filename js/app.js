@@ -10,7 +10,8 @@
  *   4. Protéger l'accès aux écrans selon les droits (côté affichage uniquement).
  */
 
-import { ouvrirBase } from './db.js';
+import { ouvrirBase, choisirBase } from './db.js';
+import * as plateforme from './plateforme.js';
 import { chargerSiPremierLancement } from './seed.js';
 import * as auth from './auth.js';
 import { demarrerSynchronisation, majBadge } from './sync.js';
@@ -20,6 +21,7 @@ import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
+import * as vueCodeEntreprise from './views/code-entreprise.js';
 import * as vueConnexion from './views/connexion.js';
 import * as vueMotDePasse from './views/mot-de-passe.js';
 import * as vueAccueil from './views/accueil.js';
@@ -193,6 +195,17 @@ async function router() {
   const entete = document.getElementById('entete');
   document.body.classList.toggle('connecte', Boolean(u));
 
+  // Aucune entreprise choisie : on demande d'abord le code entreprise
+  if (!plateforme.codeCourant()) {
+    entete.hidden = true;
+    document.body.classList.remove('connecte');
+    dessinerNavigation('');
+    return vueCodeEntreprise.afficher(conteneur, {}, async (code) => {
+      await ouvrirEntreprise(code);
+      allerA('#/');
+    });
+  }
+
   // Pas connecté : écran de connexion obligatoire
   if (!u) {
     entete.hidden = true;
@@ -282,13 +295,38 @@ function enregistrerServiceWorker() {
 }
 
 /** Démarrage de l'application */
+/**
+ * Ouvre les données d'une entreprise cliente (après saisie ou lecture du code entreprise) :
+ * sa base, son profil (nom, logo, couleur) et, si elle est encore valide, la session.
+ */
+export async function ouvrirEntreprise(code) {
+  plateforme.definirCodeCourant(code);
+  choisirBase(code);
+  await ouvrirBase();
+  await chargerSiPremierLancement(code);
+  await chargerEntreprise();
+  await auth.restaurerSession();
+  majBadge();
+}
+
+/** Revient à l'écran du code entreprise (changer d'entreprise sur cet appareil) */
+export async function changerEntreprise() {
+  await auth.deconnecter();
+  plateforme.oublierCode();
+  plateforme.definirCodeCourant(null);
+  choisirBase(null);
+  allerA('#/');
+}
+
 async function demarrer() {
   demarrerDiagnostic();
   appliquerTheme();
-  await ouvrirBase();
-  await chargerSiPremierLancement();
-  await chargerEntreprise();
-  await auth.restaurerSession();
+  await plateforme.preparerRegistre();
+
+  // Code entreprise mémorisé lors d'un lancement précédent : on ouvre directement cette entreprise
+  const code = plateforme.codeMemorise();
+  if (code && await plateforme.trouverEntreprise(code)) await ouvrirEntreprise(code);
+  else plateforme.oublierCode();
 
   demarrerSynchronisation();
   auth.surveillerInactivite(() => {

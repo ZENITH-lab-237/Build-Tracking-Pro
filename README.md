@@ -1,4 +1,4 @@
-# Build Tracking Pro — Prototype V1 (version 0.2)
+# Build Tracking Pro — Prototype V1 (version 0.3)
 
 *(anciennement **AGENTA BTP**)*
 
@@ -9,6 +9,15 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 > Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `firebase/firestore.rules`).
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
+
+## Nouveautés de la version 0.3 : plusieurs entreprises clientes
+
+- **Code entreprise** demandé au premier lancement, puis **mémorisé automatiquement** sur l'appareil.
+- **Une base de données par entreprise** : comptes, chantiers, logo et réglages ne se mélangent jamais.
+- **Création d'une entreprise cliente** depuis la console de maintenance : code, raison sociale, sigle. L'application prépare le compte du Directeur général (mot de passe temporaire), une copie du compte de maintenance et le catalogue de départ.
+- « Changer d'entreprise » sur l'écran de connexion et dans « Mon compte ».
+- Code de l'entreprise de démonstration : **`DEMO`** (ses données des versions précédentes sont conservées).
+- Nouveau logo de l'application (dossier `logo/`).
 
 ## Nouveautés de la version 0.2
 
@@ -39,7 +48,7 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 
 ## Comptes de démonstration
 
-Les identifiants et mots de passe sont dans un **PDF privé**, qui n'est jamais publié dans le dépôt :
+Code entreprise : **`DEMO`**. Les identifiants et mots de passe sont dans un **PDF privé**, qui n'est jamais publié dans le dépôt :
 `prive/Identifiants_comptes_demo_Build_Tracking_Pro.pdf` (dossier exclu par `.gitignore`).
 
 | Pôle | Comptes |
@@ -80,7 +89,9 @@ sw.js                   Service worker : fonctionnement sans réseau (liste de f
 css/styles.css          Apparence (variables de couleurs en tête du fichier)
 fonts/                  Police Inter (licence OFL)
 js/
-  app.js                Démarrage, routeur (#/...), menus selon le rôle, thème
+  app.js                Démarrage, code entreprise, routeur (#/...), menus selon le rôle, thème
+  plateforme.js         Registre des entreprises clientes et code entreprise mémorisé
+  entreprises-clientes.js  Création d'une nouvelle entreprise cliente
   auth.js               Rôles, droits, connexion, mots de passe, session
   comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
   db.js                 Base locale IndexedDB (bas niveau)
@@ -113,4 +124,5 @@ Aucune bibliothèque externe, aucune étape de compilation. Le code est comment�
 
 - La connexion et les droits sont vérifiés **dans le navigateur** : une personne experte peut les contourner sur son propre appareil. La vraie protection viendra de **Firebase Authentication** et des **règles Firestore** (voir `docs/ARCHITECTURE.md`).
 - La synchronisation est **simulée** : chaque appareil a ses propres données.
+- Le registre des entreprises est sur l'appareil : une entreprise créée sur un téléphone n'existe que sur ce téléphone (sauf `DEMO`). Avec Firebase, le code fonctionnera partout.
 - Paie, pointage, CNPS, Mobile Money, engins, sous-traitants et situations de travaux sont prévus pour la **V2 et la V3**.

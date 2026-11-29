@@ -10,8 +10,11 @@ import * as auth from '../auth.js';
 import { entreprise, logoHtml } from '../entreprise.js';
 import { icone } from '../icones.js';
 import { esc } from '../utils.js';
+import { codeCourant } from '../plateforme.js';
+import { changerEntreprise } from '../app.js';
 
-const CLE_IDENTIFIANT = 'btp_dernier_identifiant';
+// Identifiant mémorisé : propre à chaque entreprise
+const cleIdentifiant = () => `btp_dernier_identifiant_${codeCourant()}`;
 
 /** Illustration : immeuble en construction et grue (dessin SVG, sans fichier externe) */
 const ILLUSTRATION = `
@@ -49,7 +52,7 @@ const ILLUSTRATION = `
 
 export function afficher(conteneur, _params, surConnexion) {
   const ent = entreprise();
-  const memorise = localStorage.getItem(CLE_IDENTIFIANT) || '';
+  const memorise = localStorage.getItem(cleIdentifiant()) || '';
 
   conteneur.innerHTML = `
     <section class="connexion">
@@ -66,6 +69,10 @@ export function afficher(conteneur, _params, surConnexion) {
 
       <div class="connexion-panneau">
         <form class="connexion-form" id="form-connexion" novalidate>
+          <div class="code-actuel">
+            ${icone('entreprise', 16)}<span>Entreprise <strong>${esc(ent.sigle)}</strong> · code <code>${esc(codeCourant())}</code></span>
+            <button type="button" class="btn-lien" id="btn-changer-entreprise">Changer</button>
+          </div>
           <h2>Connexion</h2>
           <p class="aide">Utilisez l'identifiant et le mot de passe qui vous ont été remis.</p>
 
@@ -103,6 +110,9 @@ export function afficher(conteneur, _params, surConnexion) {
       </div>
     </section>`;
 
+  // Changer d'entreprise : on oublie le code mémorisé et on revient à l'écran du code
+  conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', () => changerEntreprise());
+
   const form = conteneur.querySelector('#form-connexion');
   const champMdp = form.motDePasse;
   const zoneErreur = conteneur.querySelector('#erreur-connexion');
@@ -134,8 +144,8 @@ export function afficher(conteneur, _params, surConnexion) {
     bouton.innerHTML = '<span class="roue"></span>Vérification…';
     try {
       const u = await auth.connecter(identifiant, champMdp.value);
-      if (form.memoriser.checked) localStorage.setItem(CLE_IDENTIFIANT, identifiant.toLowerCase());
-      else localStorage.removeItem(CLE_IDENTIFIANT);
+      if (form.memoriser.checked) localStorage.setItem(cleIdentifiant(), identifiant.toLowerCase());
+      else localStorage.removeItem(cleIdentifiant());
       surConnexion(u);
     } catch (err) {
       zoneErreur.textContent = err.message;

@@ -30,6 +30,14 @@
 4. Après un enregistrement, la vue appelle `rafraichir()` ou `allerA(adresse)` pour se redessiner.
 5. Les saisies passent par les fenêtres de `ui.js` (`formulaire`, `confirmer`, `information`) et jamais par `prompt`/`confirm` du navigateur.
 
+## Plusieurs entreprises clientes (code entreprise)
+
+- `plateforme.js` tient le **registre** des entreprises (petite base `btp-plateforme`) et le code mémorisé (`localStorage`).
+- Chaque entreprise a **sa propre base** IndexedDB : `build-tracking-pro` pour `DEMO` (base des versions précédentes) et `btp-entreprise-<CODE>` pour les autres. `db.choisirBase(code)` change de base.
+- Au démarrage, `app.js` lit le code mémorisé et ouvre directement l'entreprise. Sans code, il affiche `views/code-entreprise.js`.
+- Sessions et identifiants mémorisés sont propres à chaque entreprise (`btp_session_<CODE>`).
+- **Avec Firebase**, tout sera rangé sous `entreprises/{code}/…` (une sous-collection par module). Le rôle et le code de l'entreprise iront dans les *custom claims* du compte, vérifiés par les règles (voir l'en-tête de `firebase/firestore.rules`). Le registre `entreprises` sera lu sur le serveur, donc le code fonctionnera sur tous les appareils.
+
 ## La connexion (prototype)
 
 - Les comptes sont dans la collection `utilisateurs`, avec l'empreinte PBKDF2-SHA256 du mot de passe (100 000 itérations, sel aléatoire). Il n'y a jamais de mot de passe en clair.

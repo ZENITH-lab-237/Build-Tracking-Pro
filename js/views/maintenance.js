@@ -24,6 +24,9 @@ import { chargerDonneesDemo } from '../seed.js';
 import { VERSION_APP, DATE_VERSION } from '../version.js';
 import { esc, dateHeureFr, decalerJours, aujourdhui, toast, pastille, nombre } from '../utils.js';
 import { rafraichir, allerA } from '../app.js';
+import * as plateforme from '../plateforme.js';
+import { creerEntrepriseCliente } from '../entreprises-clientes.js';
+import { formulaire } from '../ui.js';
 
 /** Noms lisibles des collections */
 const NOMS = {
@@ -78,11 +81,13 @@ export async function afficher(conteneur) {
   const bloques = donnees.utilisateurs.filter((u) => u.bloqueJusqua && Date.now() < u.bloqueJusqua);
   const erreurs = lireErreurs();
   const cacheSw = (await caches?.keys?.().catch(() => [])) || [];
+  const code = plateforme.codeCourant();
+  const clientes = (await plateforme.listerEntreprises()).sort((a, b) => a.code.localeCompare(b.code));
 
   conteneur.innerHTML = `
     <section class="une">
       <div>
-        <p class="surtitre">Console technique · accès développeurs</p>
+        <p class="surtitre">Console technique · accès développeurs · entreprise ${esc(code)}</p>
         <h2>${erreurs.length ? `${erreurs.length} erreur(s) technique(s) à examiner` : 'Aucune erreur technique enregistrée sur cet appareil'}</h2>
       </div>
       <a class="btn btn-secondaire" href="#/entreprise">${icone('entreprise', 18)}Profil de l'entreprise</a>
@@ -160,13 +165,27 @@ export async function afficher(conteneur) {
             : `<p class="aide">${pastille('ok', 'ok', 'Rien à signaler')}</p>`}
         </div>
 
+        <h3 class="section-titre">Entreprises clientes <span class="compteur-titre">${clientes.length}</span></h3>
+        <div class="carte">
+          <ul class="liste">
+            ${clientes.map((e) => `
+              <li class="element">
+                <span class="element-icone">${icone('entreprise', 18)}</span>
+                <div class="element-texte"><strong>${esc(e.raisonSociale)}</strong><span class="meta">Code <code>${esc(e.code)}</code> · créée le ${dateHeureFr(e.creeLe)}${e.demo ? ' · démonstration' : ''}</span></div>
+                ${e.code === code ? pastille('ok', 'ok', 'Ouverte') : ''}
+              </li>`).join('')}
+          </ul>
+          <button class="btn btn-primaire btn-petit" id="btn-nouvelle-entreprise" type="button">${icone('plus', 16)}Nouvelle entreprise cliente</button>
+          <p class="aide">Prototype : une entreprise créée ici n'existe que sur cet appareil. Avec Firebase, le code fonctionnera sur tous les téléphones.</p>
+        </div>
+
         <h3 class="section-titre">Sauvegarde et outils</h3>
         <div class="carte outils">
           <button class="btn btn-secondaire" id="btn-sauvegarde" type="button">${icone('sauvegarde', 18)}Télécharger une sauvegarde complète</button>
           <label class="btn btn-secondaire">${icone('importer', 18)}Restaurer une sauvegarde<input type="file" id="fichier-restauration" accept="application/json,.json" hidden></label>
           ${persistant ? '' : `<button class="btn btn-fantome" id="btn-persistant" type="button">${icone('bouclier', 18)}Protéger le stockage de cet appareil</button>`}
           <button class="btn btn-fantome" id="btn-cache" type="button">${icone('synchro', 18)}Vider le cache et recharger</button>
-          <button class="btn btn-danger-doux" id="btn-reset" type="button">${icone('supprimer', 18)}Réinitialiser les données de démo</button>
+          ${code === 'DEMO' ? `<button class="btn btn-danger-doux" id="btn-reset" type="button">${icone('supprimer', 18)}Réinitialiser les données de démo</button>` : ''}
           <p class="aide">La sauvegarde contient TOUTES les données, y compris les empreintes des mots de passe : conservez-la en lieu sûr.</p>
         </div>
       </section>
@@ -192,10 +211,10 @@ export async function afficher(conteneur) {
 
   // Sauvegarde complète au format JSON
   conteneur.querySelector('#btn-sauvegarde').addEventListener('click', () => {
-    const contenu = JSON.stringify({ application: 'Build Tracking Pro', version: VERSION_APP, date: new Date().toISOString(), donnees }, null, 1);
+    const contenu = JSON.stringify({ application: 'Build Tracking Pro', entreprise: code, version: VERSION_APP, date: new Date().toISOString(), donnees }, null, 1);
     const lien = document.createElement('a');
     lien.href = URL.createObjectURL(new Blob([contenu], { type: 'application/json' }));
-    lien.download = `sauvegarde_btp_${aujourdhui()}.json`;
+    lien.download = `sauvegarde_btp_${code}_${aujourdhui()}.json`;
     lien.click();
     setTimeout(() => URL.revokeObjectURL(lien.href), 1000);
     toast('Sauvegarde téléchargée');
@@ -212,6 +231,11 @@ export async function afficher(conteneur) {
       if (sauvegarde.application !== 'Build Tracking Pro' || typeof sauvegarde.donnees !== 'object') throw new Error();
     } catch {
       await information({ titre: 'Fichier invalide', html: '<p>Ce fichier n\'est pas une sauvegarde de Build Tracking Pro.</p>' });
+      return;
+    }
+    // Une sauvegarde ne se restaure que dans l'entreprise d'où elle vient
+    if (sauvegarde.entreprise && sauvegarde.entreprise !== code) {
+      await information({ titre: 'Mauvaise entreprise', html: `<p>Cette sauvegarde appartient à l'entreprise <code>${esc(sauvegarde.entreprise)}</code>. Ouvrez cette entreprise pour la restaurer.</p>` });
       return;
     }
     const nb = Object.values(sauvegarde.donnees).reduce((t, docs) => t + (Array.isArray(docs) ? docs.length : 0), 0);
@@ -235,7 +259,41 @@ export async function afficher(conteneur) {
     location.reload();
   });
 
-  conteneur.querySelector('#btn-reset').addEventListener('click', async () => {
+  // Nouvelle entreprise cliente : code, nom, puis accès du Directeur général (affiché une seule fois)
+  conteneur.querySelector('#btn-nouvelle-entreprise').addEventListener('click', async () => {
+    let resultat = null;
+    const v = await formulaire({
+      titre: 'Nouvelle entreprise cliente',
+      ok: 'Créer l\'entreprise',
+      html: `
+        <label class="champ"><span>Code entreprise</span><input name="code" required maxlength="20" class="saisie-code" placeholder="ex. SCCP" autocapitalize="characters"></label>
+        <p class="aide">3 à 20 caractères : lettres, chiffres, tirets. C'est ce code que les employés saisiront une seule fois.</p>
+        <label class="champ"><span>Raison sociale</span><input name="raisonSociale" required maxlength="100"></label>
+        <div class="grille-2">
+          <label class="champ"><span>Sigle</span><input name="sigle" required maxlength="24"></label>
+          <label class="champ"><span>Ville, pays</span><input name="ville" maxlength="60" value="Douala, Cameroun"></label>
+        </div>`,
+      valider: async (val) => {
+        try { resultat = await creerEntrepriseCliente(val); return ''; } catch (err) { return err.message; }
+      },
+    });
+    if (!v || !resultat) return;
+    await information({
+      titre: 'Entreprise créée',
+      html: `
+        <p>Transmettez ces informations au Directeur général de <strong>${esc(v.raisonSociale)}</strong>, en main propre.
+          Le mot de passe ne sera plus affiché ; il devra être changé à la première connexion.</p>
+        <dl class="infos identifiants">
+          <dt>Code entreprise</dt><dd><code>${esc(resultat.code)}</code></dd>
+          <dt>Identifiant</dt><dd><code>${esc(resultat.identifiant)}</code></dd>
+          <dt>Mot de passe</dt><dd><code class="mdp">${esc(resultat.motDePasse)}</code></dd>
+        </dl>
+        <p class="aide">Votre compte de maintenance fonctionne aussi dans cette entreprise (même identifiant, même mot de passe), pour régler son logo et ses couleurs.</p>`,
+    });
+    rafraichir();
+  });
+
+  conteneur.querySelector('#btn-reset')?.addEventListener('click', async () => {
     if (!await confirmer('Effacer toutes les données de cet appareil et recharger la démonstration ? Les comptes reviennent à leurs mots de passe d\'origine.', { titre: 'Réinitialisation', ok: 'Réinitialiser', danger: true })) return;
     await chargerDonneesDemo();
     await auth.deconnecter();

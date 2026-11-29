@@ -43,6 +43,7 @@ export function simulationActive() {
 
 /** Nombre d'opérations pas encore envoyées au serveur */
 export async function nombreEnAttente() {
+  if (!db.baseChoisie()) return 0; // aucune entreprise ouverte (écran du code entreprise)
   const file = await db.toutLire('fileSync');
   return file.filter((op) => !op.envoye).length;
 }
@@ -52,7 +53,7 @@ export async function nombreEnAttente() {
  * On envoie dans l'ordre chronologique, une opération à la fois.
  */
 export async function synchroniser() {
-  if (envoiEnCours || !estEnLigne()) return;
+  if (envoiEnCours || !estEnLigne() || !db.baseChoisie()) return;
   envoiEnCours = true;
   majBadge('envoi');
 

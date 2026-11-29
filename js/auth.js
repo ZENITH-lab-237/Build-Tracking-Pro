@@ -17,6 +17,7 @@
 
 import * as db from './db.js';
 import { nouvelId } from './utils.js';
+import { codeCourant } from './plateforme.js';
 
 /* ------------------------------------------------------------------ */
 /* Rôles                                                               */
@@ -98,7 +99,8 @@ const DUREE_BLOCAGE_MS = 5 * 60 * 1000;         // 5 minutes
 const DELAI_INACTIVITE_MS = 30 * 60 * 1000;     // déconnexion automatique après 30 min
 const LONGUEUR_MIN_MDP = 10;
 
-const CLE_SESSION = 'btp_session';
+// La session est propre à chaque entreprise (une connexion à DEMO n'ouvre pas SCCP)
+const cleSession = () => `btp_session_${codeCourant()}`;
 let utilisateur = null; // utilisateur connecté (gardé en mémoire)
 
 /* ------------------------------------------------------------------ */
@@ -261,7 +263,7 @@ export async function connecter(identifiant, motDePasse) {
   const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
   utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
   await db.ecrire('utilisateurs', utilisateur);
-  localStorage.setItem(CLE_SESSION, JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
+  localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
   await tracerConnexion(u, true, id);
   return utilisateur;
 }
@@ -273,7 +275,7 @@ export async function deconnecter() {
     if (u) await db.ecrire('utilisateurs', { ...u, jetonSession: null });
   }
   utilisateur = null;
-  localStorage.removeItem(CLE_SESSION);
+  localStorage.removeItem(cleSession());
 }
 
 /**
@@ -282,16 +284,16 @@ export async function deconnecter() {
  */
 export async function restaurerSession() {
   try {
-    const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
+    const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (!session) return null;
     const u = await db.lire('utilisateurs', session.id);
     const valide = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '')
       && Date.now() - session.derniereActivite < DELAI_INACTIVITE_MS;
-    if (!valide) { localStorage.removeItem(CLE_SESSION); return null; }
+    if (!valide) { localStorage.removeItem(cleSession()); return null; }
     utilisateur = u;
     return u;
   } catch {
-    localStorage.removeItem(CLE_SESSION);
+    localStorage.removeItem(cleSession());
     return null;
   }
 }
@@ -327,14 +329,14 @@ export async function changerMotDePasse(ancien, nouveau, { force = false } = {})
 export function surveillerInactivite(surExpiration) {
   const noterActivite = () => {
     if (!utilisateur) return;
-    const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
-    if (session) localStorage.setItem(CLE_SESSION, JSON.stringify({ ...session, derniereActivite: Date.now() }));
+    const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
+    if (session) localStorage.setItem(cleSession(), JSON.stringify({ ...session, derniereActivite: Date.now() }));
   };
   ['click', 'keydown', 'touchstart'].forEach((evt) => document.addEventListener(evt, noterActivite, { passive: true }));
 
   // Vérification toutes les minutes
   setInterval(async () => {
-    const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
+    const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (utilisateur && session && Date.now() - session.derniereActivite > DELAI_INACTIVITE_MS) {
       await deconnecter();
       surExpiration();

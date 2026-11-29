@@ -98,7 +98,7 @@ def encadre(paragraphes, fond=ALERTE, bord=colors.HexColor('#f0a51a')):
 date = datetime.date.today().strftime('%d/%m/%Y')
 histoire = [
   Paragraph('Build Tracking Pro', titre),
-  Paragraph(f'Identifiants des comptes de démonstration · version 0.2 · {date}', sous),
+  Paragraph(f'Identifiants des comptes de démonstration · version 0.3 · {date}', sous),
   Spacer(1, 10),
   encadre([
     Paragraph('<b>Document confidentiel.</b> Toutes les personnes et les données de la démonstration sont <b>fictives</b>. '
@@ -107,9 +107,13 @@ histoire = [
   ]),
   Spacer(1, 10),
   Paragraph('Se connecter', h2),
+  encadre([Paragraph('Code entreprise : <font face="Mono-B" size="13">DEMO</font> '
+                     '<font size="8.5" color="#5b6574">(demandé une seule fois par appareil, puis mémorisé automatiquement)</font>', corps)],
+          fond=colors.HexColor('#e7f0fc'), bord=colors.HexColor('#1d5fb4')),
+  Spacer(1, 6),
   Paragraph('1. Ouvrez l\'application : <b>https://zenith-lab-237.github.io/Build-Tracking-Pro/</b> '
             '(ou en local : http://localhost:8000).', corps),
-  Paragraph('2. Saisissez l\'<b>identifiant</b> et le <b>mot de passe</b> exactement comme écrits ci-dessous '
+  Paragraph('2. Saisissez le <b>code entreprise DEMO</b> (première fois seulement), puis l\'<b>identifiant</b> et le <b>mot de passe</b> exactement comme écrits ci-dessous '
             '(majuscules et symboles comptent).', corps),
   Paragraph('3. Après 5 erreurs, le compte est bloqué 5 minutes. Sans activité pendant 30 minutes, la session se ferme.', corps),
   Paragraph('4. Chacun peut changer son mot de passe dans « Mon compte ». Le bouton « Réinitialiser les données de démo » '
@@ -127,7 +131,8 @@ histoire += [
   Paragraph('Réservé aux développeurs chargés de la maintenance et des mises à jour. Page à détacher et à conserver séparément.', sous),
   Spacer(1, 12),
 ]
-t = Table([[Paragraph('Identifiant', cellB), Paragraph(dev['identifiant'], S('m2', font='Mono-B', size=13, leading=16))],
+t = Table([[Paragraph('Code entreprise', cellB), Paragraph('DEMO (et toute entreprise cliente créée par ce compte)', S('m1', font='Mono-B', size=10, leading=13))],
+           [Paragraph('Identifiant', cellB), Paragraph(dev['identifiant'], S('m2', font='Mono-B', size=13, leading=16))],
            [Paragraph('Mot de passe', cellB), Paragraph(dev['motDePasse'].replace('&', '&amp;').replace('<', '&lt;'), S('m3', font='Mono-B', size=13, leading=16))],
            [Paragraph('Nom affiché', cellB), Paragraph(dev['nom'], cell)]], colWidths=[40 * mm, 134 * mm])
 t.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 1, ENCRE), ('LINEBELOW', (0, 0), (-1, -2), 0.4, FILET),
@@ -137,6 +142,7 @@ for txt in [
   '<b>Maintenance</b> : version installée, état du réseau et du stockage du téléphone, file de synchronisation, erreurs techniques capturées.',
   '<b>Analyse d\'utilisation</b> : saisies par module et par personne sur 30 jours, utilisateurs actifs, connexions réussies et échouées.',
   '<b>Profil de l\'entreprise</b> : raison sociale, sigle, slogan, coordonnées, NIU, RCCM, <b>logo</b> et <b>couleur</b> de l\'interface.',
+  '<b>Entreprises clientes</b> : création d\'une nouvelle entreprise (code, raison sociale) avec l\'accès de son Directeur général ; ce compte de maintenance y est copié automatiquement.',
   '<b>Comptes utilisateurs</b> : création, modification, désactivation, déblocage et réinitialisation des mots de passe (avec le Directeur général, qui ne voit pas ce compte).',
   '<b>Sauvegarde et restauration</b> complètes, vidage du cache, réinitialisation des données de démonstration.',
   'Par principe du moindre privilège, ce compte <b>ne voit pas</b> les chiffres de l\'entreprise (budgets, marges, dépenses).',
