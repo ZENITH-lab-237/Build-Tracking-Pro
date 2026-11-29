@@ -24,12 +24,13 @@ export async function afficher(conteneur) {
   const unSeul = chantiers.length === 1 ? chantiers[0].id : null;
   const actions = [
     { droit: 'rapportJournalier', lien: '#/rapport/nouveau', icone: 'rapport', texte: 'Rapport du jour', detail: 'Météo, effectif, photos' },
+    { droit: null, lien: '#/messagerie?nouveau=1', icone: 'message', texte: 'Message', detail: 'Écrire à un collègue' },
     { droit: 'creerSignalement', lien: '#/signalements?nouveau=1', icone: 'cloche', texte: 'Signaler', detail: 'Problème, besoin, sécurité' },
     { droit: 'creerDemandeAchat', lien: '#/achats?nouveau=1', icone: 'achats', texte: 'Demande d\'achat', detail: 'Matériaux, outillage' },
     { droit: 'mouvementStock', lien: '#/stocks?sortie=1', icone: 'sortieStock', texte: 'Sortie de stock', detail: 'Remise aux équipes' },
     { droit: 'receptionner', lien: '#/achats?filtre=commandee', icone: 'reception', texte: 'Réception', detail: 'Livraison fournisseur' },
     { droit: 'saisirDepense', lien: unSeul ? `#/chantier/${unSeul}?onglet=depenses` : '#/chantiers', icone: 'depense', texte: 'Dépense', detail: 'Facture, achat sur place' },
-  ].filter((a) => auth.peut(a.droit)).slice(0, 6);
+  ].filter((a) => !a.droit || auth.peut(a.droit)).slice(0, 6);
 
   // Résumé de chaque chantier de l'utilisateur
   const cartes = [];

@@ -1,4 +1,4 @@
-# Build Tracking Pro — Prototype V1 (version 0.3)
+# Build Tracking Pro — Prototype V1 (version 0.4)
 
 *(anciennement **AGENTA BTP**)*
 
@@ -9,6 +9,15 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 > Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `firebase/firestore.rules`).
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
+
+## Nouveautés de la version 0.4 : messagerie interne
+
+- **Conversations directes** et **groupes automatiques** (un groupe par chantier, un groupe Direction).
+- **Messages vocaux** (micro du téléphone, 3 min max), **photos** et **documents** : PDF, Word, Excel, PowerPoint, texte, CSV (10 Mo max). Liste fermée de types pour la sécurité (pas de .html, .svg, programmes).
+- **Fond de conversation au nom de l'entreprise** (sigle en filigrane, couleur de l'entreprise).
+- Accusés de lecture, pastille des messages non lus, recherche.
+- **Règles hiérarchiques** (`js/messagerie-regles.js`) : on écrit à son niveau et en dessous, on remonte de 2 niveaux au maximum. Les ouvriers et chefs de chantier **ne peuvent pas écrire au Directeur général** ; le **secrétariat de direction** sert de relais ; sur le terrain, on n'écrit qu'aux collègues de ses chantiers ; on peut toujours répondre à un supérieur qui a ouvert la conversation.
+- ⚠️ Prototype : les messages restent sur l'appareil. L'échange entre téléphones nécessite un serveur (Firebase ou Supabase).
 
 ## Nouveautés de la version 0.3 : plusieurs entreprises clientes
 
@@ -42,6 +51,7 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 | Stocks | Stock calculé (entrées − sorties), sorties par ouvrage, alerte de stock bas, catalogue |
 | Rapport journalier | Météo, effectif, travaux, incidents, sécurité, photos, GPS, impression PDF |
 | Signalements | Problèmes et besoins remontés par les équipes, suivis jusqu'à leur traitement |
+| Messagerie | Discussions directes et de groupe, vocaux, photos et documents, selon la hiérarchie |
 | Tableau de bord | Budget consommé comparé à l'avancement, achats à valider, alertes |
 | Historique | Qui a changé quoi, et quand, connexions comprises |
 | Administration | Comptes, profil de l'entreprise, console de maintenance |
@@ -92,6 +102,8 @@ js/
   app.js                Démarrage, code entreprise, routeur (#/...), menus selon le rôle, thème
   plateforme.js         Registre des entreprises clientes et code entreprise mémorisé
   entreprises-clientes.js  Création d'une nouvelle entreprise cliente
+  messagerie.js         Conversations, messages, pièces jointes, vocaux
+  messagerie-regles.js  Qui peut écrire à qui (hiérarchie)
   auth.js               Rôles, droits, connexion, mots de passe, session
   comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
   db.js                 Base locale IndexedDB (bas niveau)
