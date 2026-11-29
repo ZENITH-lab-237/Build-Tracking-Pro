@@ -1,4 +1,4 @@
-# Build Tracking Pro — Prototype V1 (version 0.4)
+# Build Tracking Pro — Prototype V1 (version 0.5)
 
 *(anciennement **AGENTA BTP**)*
 
@@ -10,6 +10,16 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
 
+## Nouveautés de la version 0.5 : serveur Supabase (messagerie entre téléphones)
+
+- **Messagerie réelle** : les messages, vocaux et documents arrivent sur le téléphone du destinataire, **en temps réel**.
+- **Règles hiérarchiques vérifiées par le serveur** : même en contournant l'application, un chef de chantier ne peut pas écrire au DG.
+- **Code entreprise et comptes partagés** : une entreprise ou un compte créé sur un téléphone fonctionne sur tous les autres ;
+  un mot de passe changé sur un téléphone est valable partout ; le mot de passe temporaire doit être changé quel que soit l'appareil.
+- **Hors ligne** : les messages écrits sans réseau partent au retour de la connexion ; les dernières conversations restent lisibles.
+- Gestion des comptes et création d'entreprises clientes recopiées sur le serveur (fonction serveur `gerer-comptes`).
+- Détails : `supabase/README.md`. Les autres modules restent pour l'instant sur l'appareil.
+
 ## Nouveautés de la version 0.4 : messagerie interne
 
 - **Conversations directes** et **groupes automatiques** (un groupe par chantier, un groupe Direction).
@@ -17,7 +27,7 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 - **Fond de conversation au nom de l'entreprise** (sigle en filigrane, couleur de l'entreprise).
 - Accusés de lecture, pastille des messages non lus, recherche.
 - **Règles hiérarchiques** (`js/messagerie-regles.js`) : on écrit à son niveau et en dessous, on remonte de 2 niveaux au maximum. Les ouvriers et chefs de chantier **ne peuvent pas écrire au Directeur général** ; le **secrétariat de direction** sert de relais ; sur le terrain, on n'écrit qu'aux collègues de ses chantiers ; on peut toujours répondre à un supérieur qui a ouvert la conversation.
-- ⚠️ Prototype : les messages restent sur l'appareil. L'échange entre téléphones nécessite un serveur (Firebase ou Supabase).
+- Depuis la version 0.5, les messages passent par le serveur Supabase (mode local de secours si le serveur est injoignable).
 
 ## Nouveautés de la version 0.3 : plusieurs entreprises clientes
 
@@ -104,6 +114,9 @@ js/
   entreprises-clientes.js  Création d'une nouvelle entreprise cliente
   messagerie.js         Conversations, messages, pièces jointes, vocaux
   messagerie-regles.js  Qui peut écrire à qui (hiérarchie)
+  messagerie-serveur.js Messagerie via le serveur (temps réel, fichiers, file hors ligne)
+  serveur.js            Connexion au serveur Supabase (comptes, code entreprise)
+  vendor/supabase.js    Bibliothèque Supabase (licence MIT), livrée avec l'application
   auth.js               Rôles, droits, connexion, mots de passe, session
   comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
   db.js                 Base locale IndexedDB (bas niveau)
@@ -120,7 +133,8 @@ js/
   utils.js, version.js  Outils communs, numéro de version
   views/                Un fichier par écran
 scripts/                Génération des comptes et du PDF des identifiants
-firebase/               Brouillon des règles de sécurité (Firestore, Storage)
+supabase/               Serveur : structure SQL, règles RLS, fonction serveur gerer-comptes
+firebase/               Ancien brouillon de règles (Firestore, Storage), conservé pour référence
 docs/                   Architecture, modèle de données, guide de test terrain
 ```
 
@@ -136,5 +150,5 @@ Aucune bibliothèque externe, aucune étape de compilation. Le code est comment�
 
 - La connexion et les droits sont vérifiés **dans le navigateur** : une personne experte peut les contourner sur son propre appareil. La vraie protection viendra de **Firebase Authentication** et des **règles Firestore** (voir `docs/ARCHITECTURE.md`).
 - La synchronisation est **simulée** : chaque appareil a ses propres données.
-- Le registre des entreprises est sur l'appareil : une entreprise créée sur un téléphone n'existe que sur ce téléphone (sauf `DEMO`). Avec Firebase, le code fonctionnera partout.
+- Chantiers, budget, achats, stocks et rapports sont encore enregistrés sur chaque appareil (prochaine étape : les passer sur le serveur).
 - Paie, pointage, CNPS, Mobile Money, engins, sous-traitants et situations de travaux sont prévus pour la **V2 et la V3**.

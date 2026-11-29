@@ -1,0 +1,149 @@
+/**
+ * serveur.js — Connexion au serveur Supabase (base de données + comptes + fichiers + temps réel).
+ *
+ * Rôle dans l'application (version 0.5) :
+ *   - la MESSAGERIE passe par le serveur : les messages arrivent sur le téléphone du destinataire ;
+ *   - le CODE ENTREPRISE et les COMPTES sont vérifiés par le serveur, ce qui permet de se connecter
+ *     depuis n'importe quel téléphone ;
+ *   - les autres modules (chantiers, budget, achats...) restent pour l'instant sur l'appareil.
+ *
+ * Fonctionnement hors ligne : si le serveur est injoignable, l'application continue avec les
+ * données de l'appareil ; les messages écrits sans réseau partent dès le retour de la connexion.
+ *
+ * SÉCURITÉ : la clé ci-dessous est la clé PUBLIQUE ("publishable") du projet. Elle est faite pour
+ * être dans l'application : sans compte connecté, elle ne donne accès à rien (règles RLS du serveur).
+ * La clé de service (secrète) n'est JAMAIS dans l'application : elle ne sert que dans la fonction
+ * serveur "gerer-comptes" (supabase/functions/gerer-comptes).
+ */
+
+export const SERVEUR = {
+  url: 'https://trecjiqogwlsbirccqan.supabase.co',
+  cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi',
+};
+
+let client = null;
+let connecte = false;      // vrai quand une session serveur valide est ouverte
+let profil = null;         // profil serveur de la personne connectée
+
+/** Le client Supabase (bibliothèque chargée par index.html : js/vendor/supabase.js) */
+export function sb() {
+  if (!client && window.supabase?.createClient) {
+    client = window.supabase.createClient(SERVEUR.url, SERVEUR.cle, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'btp-serveur-session' },
+    });
+  }
+  return client;
+}
+
+/** Adresse e-mail technique d'un compte (les employés ne la voient jamais) */
+export function emailPour(identifiant, code) {
+  return `${identifiant}@${String(code).toLowerCase()}.btp.example.com`;
+}
+
+/** Limite le temps d'attente d'un appel au serveur (réseau lent sur les chantiers) */
+function avecDelai(promesse, ms = 8000) {
+  return Promise.race([promesse, new Promise((_, rej) => setTimeout(() => rej(new Error('Serveur injoignable')), ms))]);
+}
+
+export const estConnecte = () => connecte && navigator.onLine;
+/** Session serveur ouverte (même si le réseau est momentanément coupé) */
+export const sessionOuverte = () => connecte;
+export const monProfil = () => profil;
+
+/** Charge le profil serveur de la personne connectée (rôle, entreprise, chantiers) */
+async function chargerProfil(code) {
+  const { data: { user } } = await sb().auth.getUser();
+  if (!user) return null;
+  const { data, error } = await sb().from('profils').select('*').eq('user_id', user.id).single();
+  if (error || !data || data.entreprise_code !== code) return null;
+  return data;
+}
+
+/**
+ * Ouvre la session serveur. Renvoie le profil serveur, ou null si le serveur est injoignable
+ * ou si l'identifiant / le mot de passe y sont inconnus (l'application continue alors en local).
+ */
+export async function connecter(identifiant, motDePasse, code) {
+  if (!sb() || !navigator.onLine) return null;
+  try {
+    const { error } = await avecDelai(sb().auth.signInWithPassword({ email: emailPour(identifiant, code), password: motDePasse }));
+    if (error) { connecte = false; return null; }
+    profil = await avecDelai(chargerProfil(code));
+    connecte = Boolean(profil);
+    if (connecte) window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
+    return profil;
+  } catch {
+    connecte = false;
+    return null;
+  }
+}
+
+/** Reprend la session serveur gardée sur l'appareil (au démarrage) */
+export async function restaurer(code) {
+  if (!sb()) return null;
+  try {
+    const { data: { session } } = await sb().auth.getSession();
+    if (!session) return null;
+    profil = navigator.onLine ? await avecDelai(chargerProfil(code)) : null;
+    connecte = Boolean(profil);
+    if (connecte) window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
+    return profil;
+  } catch {
+    return null;
+  }
+}
+
+export async function deconnecter() {
+  connecte = false;
+  profil = null;
+  try { await sb()?.auth.signOut({ scope: 'local' }); } catch { /* hors ligne : la session locale est effacée quand même */ }
+}
+
+/** Change le mot de passe sur le serveur (renvoie false si impossible pour l'instant) */
+export async function changerMotDePasse(nouveau) {
+  if (!estConnecte()) return false;
+  const { error } = await sb().auth.updateUser({ password: nouveau });
+  if (!error) await sb().rpc('mot_de_passe_choisi'); // plus de mot de passe temporaire, sur tous les téléphones
+  return !error;
+}
+
+/** Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable) */
+export async function entrepriseExiste(code) {
+  if (!sb() || !navigator.onLine) return null;
+  try {
+    const { data, error } = await avecDelai(sb().rpc('entreprise_existe', { p_code: code }));
+    if (error) return null;
+    return data?.[0] || false;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Appelle la fonction serveur de gestion des comptes (création, modification, mot de passe,
+ * nouvelle entreprise). Elle seule détient la clé secrète. Lance une erreur lisible en cas d'échec.
+ */
+export async function gererComptes(action, donnees) {
+  if (!estConnecte()) throw new Error('Serveur injoignable : la modification est faite sur cet appareil seulement.');
+  const { data, error } = await avecDelai(sb().functions.invoke('gerer-comptes', { body: { action, ...donnees } }), 15000);
+  if (error) {
+    let message = error.message;
+    try { message = (await error.context.json()).erreur || message; } catch { /* réponse non lisible */ }
+    throw new Error(message);
+  }
+  return data;
+}
+
+/**
+ * Recopie sur le serveur une modification de compte faite dans l'application
+ * (nom, fonction, rôle, chantiers, actif). Renvoie '' si c'est fait, sinon un message à afficher.
+ * Important : les chantiers d'un compte servent aux règles de la messagerie côté serveur.
+ */
+export async function synchroniserCompte(u) {
+  try {
+    await gererComptes('maj_compte', { compte: { local_id: u.id, nom: u.nom, fonction: u.fonction || '', role: u.role, chantiers: u.chantiers || [], actif: u.actif !== false } });
+    return '';
+  } catch (err) {
+    return err.message;
+  }
+}

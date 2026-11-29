@@ -1,5 +1,8 @@
 # Plan : brancher Build Tracking Pro sur Supabase (messagerie en premier)
 
+> **État (version 0.5)** : étapes 1 à 7 réalisées pour la messagerie, le code entreprise et les comptes
+> (voir `supabase/README.md`). Reste l'étape 8 : passer les autres modules sur le serveur.
+
 Objectif : que les messages (texte, vocaux, documents) arrivent réellement sur le téléphone du destinataire.
 Supabase (offre gratuite) fournit : base PostgreSQL, comptes (Auth), stockage de fichiers (Storage) et temps réel (Realtime).
 

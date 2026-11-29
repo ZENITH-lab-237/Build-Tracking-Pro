@@ -60,10 +60,10 @@ export async function enregistrer(collection, doc, description = '', { tracer: a
 }
 
 /** Supprime un document (avec trace dans l'historique). */
-export async function supprimer(collection, id, description = '') {
+export async function supprimer(collection, id, description = '', { tracer: avecTrace = true } = {}) {
   const ancien = await db.lire(collection, id);
   await db.supprimer(collection, id);
-  await tracer('suppression', collection, id, description, ancien?.chantierId);
+  if (avecTrace) await tracer('suppression', collection, id, description, ancien?.chantierId);
   await ajouterAFileSync(collection, id, 'suppression');
 }
 

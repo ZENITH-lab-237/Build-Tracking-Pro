@@ -14,7 +14,7 @@
  * (Plus tard, l'outil Workbox pourra automatiser cette partie.)
  */
 
-const VERSION = 'btp-v0.4.0'; // garder identique à js/version.js
+const VERSION = 'btp-v0.5.0'; // garder identique à js/version.js
 
 // Liste de tous les fichiers nécessaires pour fonctionner hors ligne
 const FICHIERS = [
@@ -28,6 +28,7 @@ const FICHIERS = [
   './icons/icon-maskable-512.png',
   './fonts/inter-latin-wght-normal.woff2',
   './fonts/inter-latin-ext-wght-normal.woff2',
+  './js/vendor/supabase.js',
   './js/app.js',
   './js/auth.js',
   './js/comptes-demo.js',
@@ -39,10 +40,12 @@ const FICHIERS = [
   './js/icones.js',
   './js/images.js',
   './js/messagerie-regles.js',
+  './js/messagerie-serveur.js',
   './js/messagerie.js',
   './js/metier.js',
   './js/plateforme.js',
   './js/seed.js',
+  './js/serveur.js',
   './js/store.js',
   './js/sync.js',
   './js/ui.js',

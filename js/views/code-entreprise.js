@@ -8,6 +8,9 @@
 
 import * as plateforme from '../plateforme.js';
 import { icone } from '../icones.js';
+import { entrepriseExiste } from '../serveur.js';
+import { initialiserBase } from '../db.js';
+import { ENTREPRISE_DEFAUT } from '../seed.js';
 
 export function afficher(conteneur, _params, surCodeValide) {
   conteneur.innerHTML = `
@@ -56,7 +59,29 @@ export function afficher(conteneur, _params, surCodeValide) {
     e.preventDefault();
     erreur.hidden = true;
     const code = plateforme.normaliserCode(form.code.value);
-    const entreprise = plateforme.codeValide(code) ? await plateforme.trouverEntreprise(code) : null;
+    const bouton = form.querySelector('[type=submit]');
+    let entreprise = plateforme.codeValide(code) ? await plateforme.trouverEntreprise(code) : null;
+
+    // Code inconnu sur cet appareil : on interroge le serveur (entreprise créée depuis un autre appareil)
+    if (!entreprise && plateforme.codeValide(code)) {
+      bouton.disabled = true;
+      bouton.innerHTML = '<span class="roue"></span>Vérification…';
+      const distante = await entrepriseExiste(code);
+      bouton.disabled = false;
+      bouton.textContent = 'Continuer';
+      if (distante === null && !navigator.onLine) {
+        erreur.textContent = 'Pas de réseau : la première utilisation d\'un nouveau code demande une connexion internet.';
+        erreur.hidden = false;
+        return;
+      }
+      if (distante) {
+        // L'entreprise est recopiée sur l'appareil (nom, sigle) ; les comptes viendront à la connexion
+        entreprise = { code, raisonSociale: distante.raison_sociale, sigle: distante.sigle, actif: true, demo: false, creeLe: new Date().toISOString() };
+        await plateforme.enregistrerEntreprise(entreprise);
+        await initialiserBase(code, { parametres: [{ ...ENTREPRISE_DEFAUT, raisonSociale: distante.raison_sociale, sigle: distante.sigle, slogan: '', logo: '' }] });
+      }
+    }
+
     if (!entreprise) {
       erreur.textContent = 'Code entreprise inconnu. Vérifiez-le auprès de votre direction.';
       erreur.hidden = false;
