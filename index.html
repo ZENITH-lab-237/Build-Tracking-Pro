@@ -65,6 +65,57 @@
   <!-- Petits messages temporaires ("Enregistré", "Erreur"...) -->
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <!--
+    Écran de secours : s'affiche si l'application ne démarre pas (mise à jour bloquée
+    par une ancienne version encore ouverte, fichier manquant, navigateur trop ancien...).
+    Il est volontairement écrit ici, en JavaScript simple et avec ses propres styles,
+    pour fonctionner même si le reste de l'application ne se charge pas.
+  -->
+  <div id="secours" hidden style="position:fixed;inset:0;z-index:200;place-items:center;padding:20px;background:#0f1b2d;color:#fff;font:16px/1.5 system-ui,sans-serif">
+    <div style="max-width:420px">
+      <h2 id="secours-titre" style="margin:0 0 8px;font-size:22px">L'application ne démarre pas</h2>
+      <p id="secours-texte" style="margin:0 0 16px;color:#c3ccda">Le chargement prend trop de temps.</p>
+      <button id="secours-reparer" type="button" style="width:100%;min-height:50px;border:0;border-radius:12px;background:#e8590c;color:#fff;font:600 16px system-ui,sans-serif">Réparer et recharger</button>
+      <p style="margin:12px 0 0;font-size:13px;color:#9fb0c8">« Réparer » retélécharge l'application. Les données saisies sur cet appareil sont conservées.
+        Si le problème continue, mettez à jour Chrome (Play Store) puis réessayez.</p>
+      <p id="secours-detail" style="margin:12px 0 0;font-size:12px;color:#8c9ab0;word-break:break-word"></p>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var secours = document.getElementById('secours');
+      function montrer(titre, texte) {
+        if (window.__btpDemarre) return;
+        document.getElementById('secours-titre').textContent = titre;
+        document.getElementById('secours-texte').textContent = texte;
+        secours.hidden = false;
+        secours.style.display = 'grid';
+      }
+      // 1. Rien après 12 secondes : on propose de réparer
+      var bloque = false;
+      setTimeout(function () {
+        if (bloque) return; // le message plus précis "Mise à jour en attente" est déjà affiché
+        montrer("L'application ne démarre pas", 'Le chargement prend trop de temps. Vérifiez la connexion, puis touchez « Réparer ».');
+      }, 12000);
+      // 2. Mise à jour bloquée par une ancienne version encore ouverte
+      window.addEventListener('btp:base-bloquee', function () {
+        bloque = true;
+        montrer('Mise à jour en attente', "Une ancienne version de Build Tracking Pro est encore ouverte (autre onglet ou application installée). Fermez-la complètement : le chargement reprendra tout seul. Sinon, redémarrez le téléphone.");
+      });
+      // 3. Erreur JavaScript pendant le démarrage : on la note pour l'équipe technique
+      window.addEventListener('error', function (e) {
+        if (!window.__btpDemarre) document.getElementById('secours-detail').textContent = 'Détail technique : ' + (e.message || 'fichier non chargé');
+      }, true);
+      // Réparer : supprime le cache de l'application (pas les données) et recharge
+      document.getElementById('secours-reparer').addEventListener('click', function () {
+        var etapes = [];
+        if (window.caches) etapes.push(caches.keys().then(function (cles) { return Promise.all(cles.map(function (c) { return caches.delete(c); })); }));
+        if (navigator.serviceWorker) etapes.push(navigator.serviceWorker.getRegistrations().then(function (regs) { return Promise.all(regs.map(function (r) { return r.unregister(); })); }));
+        Promise.all(etapes).catch(function () {}).then(function () { location.reload(); });
+      });
+    })();
+  </script>
+
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

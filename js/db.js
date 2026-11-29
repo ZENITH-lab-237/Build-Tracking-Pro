@@ -57,6 +57,14 @@ export function ouvrirBase() {
       }
     };
 
+    // Mise à jour BLOQUÉE : une ancienne version de l'application est encore ouverte
+    // (autre onglet, ou application installée restée en arrière-plan) et garde la base.
+    // On prévient l'utilisateur ; dès que l'ancienne version est fermée, l'ouverture
+    // reprend toute seule (onsuccess est alors appelé).
+    requete.onblocked = () => {
+      window.dispatchEvent(new CustomEvent('btp:base-bloquee'));
+    };
+
     requete.onsuccess = () => {
       connexion = requete.result;
       // Si une nouvelle version de l'application ouvre la base dans un autre onglet,

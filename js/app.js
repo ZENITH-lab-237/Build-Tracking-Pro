@@ -298,8 +298,14 @@ async function demarrer() {
 
   window.addEventListener('hashchange', router);
   await router();
+  // Démarrage réussi : on retire l'écran de secours (voir index.html)
+  window.__btpDemarre = true;
+  document.getElementById('secours')?.remove();
   majBadge();
   enregistrerServiceWorker();
 }
 
-demarrer();
+demarrer().catch((err) => {
+  console.error('Démarrage impossible', err);
+  document.getElementById('app').innerHTML = etatVide('critique', 'Démarrage impossible', `${esc(err.message || err)}. Fermez les autres onglets de l'application puis rechargez la page.`);
+});
