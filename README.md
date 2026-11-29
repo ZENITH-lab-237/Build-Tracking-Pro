@@ -1,87 +1,116 @@
-# Build Tracking Pro — Prototype V1
+# Build Tracking Pro — Prototype V1 (version 0.2)
 
 *(anciennement **AGENTA BTP**)*
 
 Application de gestion pour les entreprises de BTP au Cameroun. Premier partenaire pilote : SCCP.
 Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer les fichiers Excel, les cahiers et les messages WhatsApp.
 
-> ⚠️ **Prototype de démonstration.** Les données sont **fictives** et restent sur l'appareil.
-> Il sert à tester les écrans et les parcours avec les équipes de SCCP **avant** de brancher Firebase.
+> ⚠️ **Prototype de démonstration.** Les personnes et les données sont **fictives** et restent sur l'appareil.
 > Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `firebase/firestore.rules`).
 
-## Ce que contient la V1
+**Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
 
-| Module | Ce qu'il fait | Écran |
-|---|---|---|
-| Saisie hors ligne | Tout est enregistré sur le téléphone, puis envoyé quand le réseau revient (badge en haut à droite) | partout |
-| 💰 Budget et coûts | Budget prévu par lot comparé aux dépenses réelles, alertes à 80 % et 100 %, import du DQE en CSV | Chantier → Budget / Dépenses |
-| 🛒 Achats | Demande → validation (seuil par rôle) → commande → réception avec quantité réelle | Achats |
-| 📦 Stocks | Stock calculé (entrées − sorties), sorties par ouvrage, alerte de stock bas | Stock |
-| 📝 Rapport journalier | Météo, effectif, travaux, incidents, photos réduites, position GPS, impression PDF | Rapports |
-| 📊 Tableau de bord | Budget consommé comparé à l'avancement, chantiers qui dérapent, alertes | Tableau |
-| 🕘 Historique | Qui a changé quoi, et quand | Historique |
-| ⬇️ Export Excel | Budget, dépenses, stock, achats, tableau de bord, historique | boutons « Excel » |
+## Nouveautés de la version 0.2
 
-### Rôles de démonstration
+- **Nouvelle interface** : barre latérale sur ordinateur, barre du bas sur téléphone, icônes vectorielles, police Inter intégrée (fonctionne hors ligne), **thème sombre**, fenêtres de dialogue intégrées (plus de fenêtres du navigateur).
+- **Vraie connexion** par identifiant et mot de passe : empreintes PBKDF2 (aucun mot de passe en clair), blocage après 5 échecs, déconnexion après 30 min, mot de passe temporaire à changer à la première connexion.
+- **20 comptes** couvrant toutes les fonctions de l'entreprise, y compris les équipes de chantier et un **compte privé de maintenance** pour les développeurs.
+- **Gestion des comptes** (DG et maintenance) : création, rôles, chantiers, désactivation, déblocage, réinitialisation du mot de passe.
+- **Profil de l'entreprise** (maintenance) : raison sociale, coordonnées, NIU, RCCM, **logo** et **couleur** de l'interface.
+- **Console de maintenance** : santé de l'application, volume des données, synchronisation, erreurs techniques, analyse d'utilisation, sécurité des connexions, sauvegarde et restauration complètes.
+- **Signalements** : les équipes remontent un problème, un besoin ou un risque de sécurité, avec photo ; le chef de chantier le traite.
+- **Volet sécurité (QHSE)** dans le rapport journalier, avec des alertes en cas d'accident ou d'équipements de protection non portés.
+- **Seuils de validation des achats par niveau**, choix du fournisseur et numéro de bon de commande, **catalogue des articles**, **photo du justificatif** des dépenses, recherche et filtres, rapports imprimés à l'en-tête de l'entreprise.
+- Corrections : bandeau de mise à jour de l'application, téléchargement de fichiers neufs par le service worker, migration automatique des anciennes données de démo.
 
-| Profil | Voit | Peut |
-|---|---|---|
-| 👔 Direction | tout, marges comprises | valider tous les achats, créer des chantiers, gérer les équipes |
-| 🧮 Comptable | tout, marges comprises | saisir et exporter les dépenses, consulter l'historique |
-| 📐 Conducteur de travaux | ses chantiers | modifier le budget, valider les achats ≤ 500 000 FCFA |
-| 👷 Chef de chantier | ses chantiers | rapport du jour, dépenses, demandes d'achat, sorties de stock, réceptions |
-| 📦 Magasinier | ses chantiers | demandes, commandes, réceptions, mouvements de stock |
+## Modules
 
-Les droits sont définis à **un seul endroit** : le tableau `DROITS` dans `js/auth.js`.
+| Module | Ce qu'il fait |
+|---|---|
+| Saisie hors ligne | Tout est enregistré sur le téléphone, puis envoyé quand le réseau revient (badge en haut à droite) |
+| Budget et coûts | Budget prévu par lot comparé aux dépenses réelles, alertes à 80 % et 100 %, import du DQE en CSV |
+| Achats | Demande → validation selon le seuil → commande → réception avec la quantité réelle (stock et dépense créés automatiquement) |
+| Stocks | Stock calculé (entrées − sorties), sorties par ouvrage, alerte de stock bas, catalogue |
+| Rapport journalier | Météo, effectif, travaux, incidents, sécurité, photos, GPS, impression PDF |
+| Signalements | Problèmes et besoins remontés par les équipes, suivis jusqu'à leur traitement |
+| Tableau de bord | Budget consommé comparé à l'avancement, achats à valider, alertes |
+| Historique | Qui a changé quoi, et quand, connexions comprises |
+| Administration | Comptes, profil de l'entreprise, console de maintenance |
+
+## Comptes de démonstration
+
+Les identifiants et mots de passe sont dans un **PDF privé**, qui n'est jamais publié dans le dépôt :
+`prive/Identifiants_comptes_demo_Build_Tracking_Pro.pdf` (dossier exclu par `.gitignore`).
+
+| Pôle | Comptes |
+|---|---|
+| Direction et administration | Directeur général, DAF, Comptable, Secrétaire de direction |
+| Production | Directeur technique, Directeur des travaux, 2 conducteurs de travaux, 3 chefs de chantier, Responsable QHSE |
+| Logistique | Responsable des achats, Magasinier, Responsable du matériel |
+| Équipes de chantier | Chef d'équipe maçons, Ferrailleur, Électricienne, Ouvrier journalier (aucun montant visible) |
+| Technique | Compte privé de maintenance (développeurs) |
+
+Pour changer tous les mots de passe :
+
+```bash
+node scripts/generer-comptes-demo.mjs        # nouveaux mots de passe + js/comptes-demo.js (empreintes seules)
+python3 scripts/generer-pdf-identifiants.py  # nouveau PDF dans prive/
+```
+
+Ensuite, augmenter `VERSION_DEMO` dans `js/seed.js` pour que les appareils rechargent les comptes.
+
+Les droits de chaque rôle sont définis à **un seul endroit** : le tableau `DROITS` dans `js/auth.js`.
 
 ## Lancer le prototype
 
-Il faut un petit serveur web local : les modules JavaScript et le mode hors ligne ne fonctionnent pas quand on ouvre simplement le fichier `index.html` par double-clic.
+Il faut un petit serveur web local : la connexion sécurisée (Web Crypto) et le mode hors ligne ne marchent pas quand on ouvre `index.html` par double-clic.
 
 ```bash
-# Au choix :
-npm start                      # (Node.js installé) -> http://localhost:8000
-python3 -m http.server 8000    # (Python installé) -> http://localhost:8000
+npm start                      # (Node.js) -> http://localhost:8000
+python3 -m http.server 8000    # (Python)  -> http://localhost:8000
 ```
 
-Puis ouvrir `http://localhost:8000` et choisir un profil.
-
-**Sur un téléphone :** le mode hors ligne et l'installation exigent le **HTTPS**. Le plus simple est de publier le dossier sur Firebase Hosting (projet de **test**) avec `firebase deploy --only hosting`, puis d'ouvrir l'adresse sur le téléphone et de faire « Ajouter à l'écran d'accueil ».
-
-**Tester le hors-ligne :** menu « Plus » → « Simuler l'absence de réseau », ou mode avion sur le téléphone, ou Chrome DevTools → Network → Offline.
+**Sur un téléphone :** ouvrir l'adresse GitHub Pages dans Chrome, puis menu ⋮ → « Ajouter à l'écran d'accueil ».
 
 ## Organisation du code
 
 ```
-index.html              Point d'entrée (squelette de la page)
-manifest.webmanifest    Rend l'application installable
-sw.js                   Service worker : fonctionnement sans réseau
-css/styles.css          Apparence (mobile d'abord, gros boutons)
+index.html              Squelette de la page (barre latérale, barre du haut, zone principale, barre du bas)
+sw.js                   Service worker : fonctionnement sans réseau (liste de fichiers à tenir à jour)
+css/styles.css          Apparence (variables de couleurs en tête du fichier)
+fonts/                  Police Inter (licence OFL)
 js/
-  app.js                Démarrage, routeur (#/...), menu du bas par rôle
-  auth.js               Connexion (démo), rôles et droits
+  app.js                Démarrage, routeur (#/...), menus selon le rôle, thème
+  auth.js               Rôles, droits, connexion, mots de passe, session
+  comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
   db.js                 Base locale IndexedDB (bas niveau)
-  store.js              Accès aux données + historique + file de synchro
-  sync.js               Détection du réseau, envoi de la file d'attente
+  store.js              Accès aux données + historique + file de synchronisation
+  sync.js               Réseau et envoi de la file d'attente
   metier.js             Calculs BTP : budget, stock, réception, alertes
+  entreprise.js         Profil de l'entreprise (nom, logo, couleur)
+  ui.js                 Fenêtres de dialogue
+  icones.js             Icônes SVG
+  images.js             Réduction des photos
   export.js             Import / export CSV compatible Excel
+  diagnostic.js         Journal technique des erreurs
   seed.js               Données de démonstration fictives
-  utils.js              Formatage FCFA, dates, sécurité de l'affichage
+  utils.js, version.js  Outils communs, numéro de version
   views/                Un fichier par écran
+scripts/                Génération des comptes et du PDF des identifiants
 firebase/               Brouillon des règles de sécurité (Firestore, Storage)
 docs/                   Architecture, modèle de données, guide de test terrain
 ```
 
-Aucune bibliothèque externe, aucune étape de compilation : chaque fichier se lit tel quel. Le code est commenté en français pour qu'un autre développeur puisse le relire.
+Aucune bibliothèque externe, aucune étape de compilation. Le code est commenté en français pour qu'un autre développeur puisse le relire.
 
-## Documentation
+## Publier une nouvelle version
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) : comment les morceaux s'articulent, et le plan de passage à Firebase
-- [`docs/MODELE_DONNEES.md`](docs/MODELE_DONNEES.md) : les collections et leurs champs
-- [`docs/GUIDE_TEST_TERRAIN.md`](docs/GUIDE_TEST_TERRAIN.md) : scénarios à faire jouer aux équipes de SCCP
+1. Augmenter `VERSION_APP` dans `js/version.js` **et** `VERSION` dans `sw.js`.
+2. Ajouter tout nouveau fichier à la liste `FICHIERS` de `sw.js`.
+3. Pousser sur `main` : GitHub Pages publie en 1 à 2 minutes. Les téléphones affichent alors « Une nouvelle version est disponible ».
 
-## Ce qui n'est pas encore fait (volontairement)
+## Limites connues (volontaires pour un prototype)
 
-- Vraie connexion (Firebase Authentication) et vrai serveur (Firestore). La synchronisation est **simulée**.
-- Paie et pointage, CNPS, Mobile Money, engins, sous-traitants, situations de travaux : prévus pour la **V2 et la V3**.
-- Notifications SMS / WhatsApp.
+- La connexion et les droits sont vérifiés **dans le navigateur** : une personne experte peut les contourner sur son propre appareil. La vraie protection viendra de **Firebase Authentication** et des **règles Firestore** (voir `docs/ARCHITECTURE.md`).
+- La synchronisation est **simulée** : chaque appareil a ses propres données.
+- Paie, pointage, CNPS, Mobile Money, engins, sous-traitants et situations de travaux sont prévus pour la **V2 et la V3**.

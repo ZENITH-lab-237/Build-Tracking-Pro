@@ -16,6 +16,7 @@
  */
 
 import * as db from './db.js';
+import { icone } from './icones.js';
 
 const CLE_SIMULATION = 'btp_simuler_hors_ligne';
 let envoiEnCours = false;
@@ -66,6 +67,7 @@ export async function synchroniser() {
       await new Promise((r) => setTimeout(r, 80));
       await db.ecrire('fileSync', { ...op, envoye: true, envoyeLe: new Date().toISOString() });
     }
+    if (estEnLigne()) localStorage.setItem('btp_derniere_synchro', new Date().toISOString());
   } catch (err) {
     console.error('Erreur de synchronisation', err);
   } finally {
@@ -83,19 +85,32 @@ export async function majBadge(etat) {
   if (!badge) return;
   const attente = await nombreEnAttente();
 
+  let classe, nomIcone, texte;
   if (etat === 'envoi') {
-    badge.className = 'badge-sync envoi';
-    badge.textContent = '🔄 Envoi…';
+    [classe, nomIcone, texte] = ['envoi', 'synchro', 'Envoi…'];
   } else if (!estEnLigne()) {
-    badge.className = 'badge-sync hors-ligne';
-    badge.textContent = attente ? `📴 Hors ligne · ${attente} en attente` : '📴 Hors ligne';
+    [classe, nomIcone, texte] = ['hors-ligne', 'horsLigne', attente ? `Hors ligne · ${attente}` : 'Hors ligne'];
   } else if (attente) {
-    badge.className = 'badge-sync attente';
-    badge.textContent = `⏳ ${attente} en attente`;
+    [classe, nomIcone, texte] = ['attente', 'synchro', `${attente} en attente`];
   } else {
-    badge.className = 'badge-sync ok';
-    badge.textContent = '✅ Synchronisé';
+    [classe, nomIcone, texte] = ['ok', 'nuage', 'Synchronisé'];
   }
+  badge.className = `badge-sync ${classe}`;
+  badge.innerHTML = `${icone(nomIcone, 16)}<span>${texte}</span>`;
+  badge.title = attente ? `${attente} saisie(s) pas encore envoyée(s) au serveur` : 'Toutes les saisies sont envoyées';
+}
+
+/** Date de la dernière synchronisation réussie (pour l'écran de maintenance) */
+export function derniereSynchro() {
+  return localStorage.getItem('btp_derniere_synchro');
+}
+
+/** Supprime de la file les opérations déjà envoyées (maintenance) */
+export async function purgerFileEnvoyee() {
+  const file = await db.toutLire('fileSync');
+  const envoyees = file.filter((op) => op.envoye);
+  for (const op of envoyees) await db.supprimer('fileSync', op.id);
+  return envoyees.length;
 }
 
 /** À appeler une fois au démarrage de l'application */

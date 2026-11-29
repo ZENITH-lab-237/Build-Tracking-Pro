@@ -16,14 +16,15 @@
 
 const NOM_BASE = 'build-tracking-pro';
 // À augmenter si l'on ajoute une nouvelle collection (déclenche "onupgradeneeded")
-const VERSION_BASE = 1;
+const VERSION_BASE = 2; // v2 : ajout des collections "parametres" et "signalements"
 
 /**
  * Liste des collections. Elles reprennent le futur modèle Firestore
  * (voir docs/MODELE_DONNEES.md).
  */
 export const COLLECTIONS = [
-  'utilisateurs',   // comptes et rôles
+  'parametres',     // réglages : profil de l'entreprise (nom, logo, couleur)
+  'utilisateurs',   // comptes, rôles et empreintes des mots de passe
   'chantiers',      // informations générales de chaque chantier
   'marges',         // montant du marché et marge : SÉPARÉ du chantier (données sensibles)
   'lignesBudget',   // budget prévu par lot (DQE)
@@ -32,6 +33,7 @@ export const COLLECTIONS = [
   'mouvementsStock',// entrées et sorties de stock par chantier
   'demandesAchat',  // demandes d'achat -> validation -> commande -> réception
   'rapports',       // rapports journaliers (avec photos)
+  'signalements',   // problèmes / besoins remontés par les équipes de chantier
   'journal',        // historique des modifications (qui a fait quoi, quand)
   'fileSync',       // file d'attente des envois vers le serveur (mode hors ligne)
 ];
@@ -57,6 +59,9 @@ export function ouvrirBase() {
 
     requete.onsuccess = () => {
       connexion = requete.result;
+      // Si une nouvelle version de l'application ouvre la base dans un autre onglet,
+      // on ferme celle-ci pour ne pas bloquer la mise à jour.
+      connexion.onversionchange = () => { connexion.close(); connexion = null; };
       resolve(connexion);
     };
     requete.onerror = () => reject(requete.error);

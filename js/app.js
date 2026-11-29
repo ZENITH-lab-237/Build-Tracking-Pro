@@ -6,7 +6,7 @@
  *      reprendre la session, lancer la synchronisation et le mode hors ligne.
  *   2. Le "routeur" : lire l'adresse après le # (ex. #/chantier/ch_1)
  *      et afficher l'écran (la "vue") correspondant.
- *   3. Construire la barre de navigation du bas selon le rôle.
+ *   3. Construire les menus (barre latérale + barre du bas) selon le rôle.
  *   4. Protéger l'accès aux écrans selon les droits (côté affichage uniquement).
  */
 
@@ -14,10 +14,14 @@ import { ouvrirBase } from './db.js';
 import { chargerSiPremierLancement } from './seed.js';
 import * as auth from './auth.js';
 import { demarrerSynchronisation, majBadge } from './sync.js';
-import { esc, toast } from './utils.js';
+import { chargerEntreprise, entreprise, logoHtml } from './entreprise.js';
+import { demarrerDiagnostic } from './diagnostic.js';
+import { icone } from './icones.js';
+import { esc, toast, initiales } from './utils.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueConnexion from './views/connexion.js';
+import * as vueMotDePasse from './views/mot-de-passe.js';
 import * as vueAccueil from './views/accueil.js';
 import * as vueTableauBord from './views/tableau-bord.js';
 import * as vueChantiers from './views/chantiers.js';
@@ -26,39 +30,86 @@ import * as vueAchats from './views/achats.js';
 import * as vueStocks from './views/stocks.js';
 import * as vueRapports from './views/rapports.js';
 import * as vueRapport from './views/rapport.js';
+import * as vueSignalements from './views/signalements.js';
 import * as vueHistorique from './views/historique.js';
+import * as vueComptes from './views/comptes.js';
+import * as vueEntreprise from './views/entreprise.js';
+import * as vueMaintenance from './views/maintenance.js';
 import * as vueParametres from './views/parametres.js';
 
 /**
  * Table des routes.
  *   motif : forme de l'adresse ; ":id" est une partie variable
  *   vue   : le module qui affiche l'écran
+ *   titre : affiché dans la barre du haut
  *   droit : (optionnel) droit nécessaire, vérifié avec auth.peut()
  */
 const ROUTES = [
-  { motif: 'accueil', vue: vueAccueil },
-  { motif: 'tableau-de-bord', vue: vueTableauBord, droit: 'voirTableauBord' },
-  { motif: 'chantiers', vue: vueChantiers },
-  { motif: 'chantier/:id', vue: vueChantier },
-  { motif: 'achats', vue: vueAchats },
-  { motif: 'stocks', vue: vueStocks },
-  { motif: 'rapports', vue: vueRapports },
-  { motif: 'rapport/:id', vue: vueRapport },   // ":id" = "nouveau" pour créer un rapport
-  { motif: 'historique', vue: vueHistorique, droit: 'voirHistorique' },
-  { motif: 'parametres', vue: vueParametres },
+  { motif: 'accueil', vue: vueAccueil, titre: 'Accueil' },
+  { motif: 'tableau-de-bord', vue: vueTableauBord, titre: 'Tableau de bord', droit: 'voirTableauBord' },
+  { motif: 'chantiers', vue: vueChantiers, titre: 'Chantiers' },
+  { motif: 'chantier/:id', vue: vueChantier, titre: 'Chantier' },
+  { motif: 'achats', vue: vueAchats, titre: 'Achats', droit: 'voirAchatsStocks' },
+  { motif: 'stocks', vue: vueStocks, titre: 'Stock', droit: 'voirAchatsStocks' },
+  { motif: 'rapports', vue: vueRapports, titre: 'Rapports journaliers' },
+  { motif: 'rapport/:id', vue: vueRapport, titre: 'Rapport journalier' }, // ":id" = "nouveau" pour créer
+  { motif: 'signalements', vue: vueSignalements, titre: 'Signalements' },
+  { motif: 'historique', vue: vueHistorique, titre: 'Historique', droit: 'voirHistorique' },
+  { motif: 'comptes', vue: vueComptes, titre: 'Comptes utilisateurs', droit: 'gererComptes' },
+  { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
+  { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
+  { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
 ];
 
-/** Menu du bas, adapté à chaque rôle (5 boutons maximum pour rester lisible) */
-const MENUS = {
-  direction:     [['tableau-de-bord', '📊', 'Tableau'], ['chantiers', '🏗️', 'Chantiers'], ['achats', '🛒', 'Achats'], ['rapports', '📝', 'Rapports'], ['parametres', '☰', 'Plus']],
-  comptable:     [['tableau-de-bord', '📊', 'Tableau'], ['chantiers', '🏗️', 'Chantiers'], ['achats', '🛒', 'Achats'], ['historique', '🕘', 'Historique'], ['parametres', '☰', 'Plus']],
-  conducteur:    [['accueil', '🏠', 'Accueil'], ['chantiers', '🏗️', 'Chantiers'], ['achats', '🛒', 'Achats'], ['rapports', '📝', 'Rapports'], ['parametres', '☰', 'Plus']],
-  chef_chantier: [['accueil', '🏠', 'Accueil'], ['rapports', '📝', 'Rapports'], ['achats', '🛒', 'Achats'], ['stocks', '📦', 'Stock'], ['parametres', '☰', 'Plus']],
-  magasinier:    [['accueil', '🏠', 'Accueil'], ['stocks', '📦', 'Stock'], ['achats', '🛒', 'Achats'], ['chantiers', '🏗️', 'Chantiers'], ['parametres', '☰', 'Plus']],
+/**
+ * Entrées de menu. "visible" décide, pour un utilisateur, si l'entrée apparaît.
+ * Le menu ne montre que ce que le rôle peut utiliser.
+ */
+const MENU = [
+  { chemin: 'tableau-de-bord', icone: 'tableau', texte: 'Tableau de bord', court: 'Tableau', visible: (u) => auth.peut('voirTableauBord', u) },
+  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && u.role !== 'developpeur' },
+  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => u.role !== 'developpeur' && u.role !== 'equipe' },
+  { chemin: 'achats', icone: 'achats', texte: 'Achats', court: 'Achats', visible: (u) => auth.peut('voirAchatsStocks', u) },
+  { chemin: 'stocks', icone: 'stock', texte: 'Stock', court: 'Stock', visible: (u) => auth.peut('voirAchatsStocks', u) },
+  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => u.role !== 'developpeur' },
+  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => u.role !== 'developpeur' },
+  { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
+  { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
+  { chemin: 'entreprise', icone: 'entreprise', texte: 'Entreprise', court: 'Entreprise', visible: (u) => auth.peut('gererEntreprise', u) },
+  { chemin: 'maintenance', icone: 'maintenance', texte: 'Maintenance', court: 'Maintenance', visible: (u) => auth.peut('maintenance', u) },
+];
+
+/** Entrées de menu visibles pour l'utilisateur connecté (utilisé par l'écran "Plus") */
+export function entreesMenu(u = auth.utilisateurCourant()) {
+  return u ? MENU.filter((m) => m.visible(u)) : [];
+}
+
+/** Thème d'affichage choisi par l'utilisateur : 'clair', 'sombre' ou 'auto' (suit le téléphone) */
+export function appliquerTheme(theme = localStorage.getItem('btp_theme') || 'auto') {
+  const racine = document.documentElement;
+  if (theme === 'auto') racine.removeAttribute('data-theme');
+  else racine.dataset.theme = theme === 'sombre' ? 'dark' : 'light';
+}
+
+/** Sur téléphone : les 4 entrées les plus utiles par rôle (+ "Plus" qui donne accès au reste) */
+const PRIORITES_MOBILE = {
+  terrain: ['accueil', 'rapports', 'signalements', 'stocks'],
+  logistique: ['accueil', 'stocks', 'achats', 'chantiers'],
+  direction: ['tableau-de-bord', 'chantiers', 'achats', 'rapports'],
+  secretariat: ['accueil', 'chantiers', 'achats', 'rapports'],
+  equipe: ['accueil', 'signalements', 'rapports'],
+  technique: ['maintenance', 'comptes', 'entreprise', 'historique'],
+};
+const GROUPE_MOBILE = {
+  dg: 'direction', daf: 'direction', comptable: 'direction', directeur_technique: 'direction', directeur_travaux: 'direction',
+  secretaire: 'secretariat', conducteur: 'terrain', chef_chantier: 'terrain', qhse: 'terrain',
+  responsable_achats: 'logistique', magasinier: 'logistique', responsable_materiel: 'logistique',
+  equipe: 'equipe', developpeur: 'technique',
 };
 
 /** Page d'arrivée après connexion, selon le rôle */
 export function pageAccueil(u = auth.utilisateurCourant()) {
+  if (auth.peut('maintenance', u)) return '#/maintenance';
   return auth.peut('voirTableauBord', u) ? '#/tableau-de-bord' : '#/accueil';
 }
 
@@ -79,18 +130,56 @@ function correspond(chemin, motif) {
   return params;
 }
 
-/** Affiche la barre du bas et met en évidence l'onglet actif */
-function dessinerNavigation(cheminActif) {
-  const nav = document.getElementById('nav-bas');
-  const u = auth.utilisateurCourant();
-  if (!u) { nav.hidden = true; return; }
+/** Quelle entrée de menu est "active" pour une adresse donnée ? */
+function entreeActive(chemin) {
+  const racine = chemin.split('/')[0];
+  // Les fiches détaillées allument l'entrée de leur liste
+  const alias = { chantier: 'chantiers', rapport: 'rapports' };
+  return alias[racine] || racine;
+}
 
+/** Dessine la barre latérale (ordinateur) et la barre du bas (téléphone) */
+function dessinerNavigation(chemin) {
+  const u = auth.utilisateurCourant();
+  const laterale = document.getElementById('laterale');
+  const nav = document.getElementById('nav-bas');
+  const marque = document.getElementById('entete-marque');
+  if (!u) { laterale.hidden = true; nav.hidden = true; return; }
+
+  const actif = entreeActive(chemin);
+  const entrees = MENU.filter((m) => m.visible(u));
+  const ent = entreprise();
+
+  // --- Barre latérale ---
+  laterale.hidden = false;
+  laterale.innerHTML = `
+    <div class="laterale-marque">
+      ${logoHtml(38)}
+      <div><strong>${esc(ent.sigle)}</strong><small>Build Tracking Pro</small></div>
+    </div>
+    <nav class="laterale-nav">
+      ${entrees.map((m) => `
+        <a href="#/${m.chemin}" class="${actif === m.chemin ? 'actif' : ''}" ${actif === m.chemin ? 'aria-current="page"' : ''}>
+          ${icone(m.icone)}<span>${esc(m.texte)}</span>
+        </a>`).join('')}
+    </nav>
+    <a class="laterale-profil ${actif === 'parametres' ? 'actif' : ''}" href="#/parametres">
+      <span class="avatar">${esc(initiales(u.nom))}</span>
+      <span class="laterale-profil-texte"><strong>${esc(u.nom)}</strong><small>${esc(u.fonction || auth.ROLES[u.role]?.libelle)}</small></span>
+      ${icone('reglages', 18)}
+    </a>`;
+
+  // --- Barre du bas : 4 entrées prioritaires + "Plus" ---
+  const priorites = PRIORITES_MOBILE[GROUPE_MOBILE[u.role]] || [];
+  const mobiles = priorites.map((c) => entrees.find((m) => m.chemin === c)).filter(Boolean).slice(0, 4);
   nav.hidden = false;
-  nav.innerHTML = (MENUS[u.role] || []).map(([chemin, icone, texte]) => `
-    <a href="#/${chemin}" class="${cheminActif.startsWith(chemin.split('/')[0]) ? 'actif' : ''}">
-      <span class="nav-icone" aria-hidden="true">${icone}</span>
-      <span>${esc(texte)}</span>
+  nav.innerHTML = [...mobiles, { chemin: 'parametres', icone: 'menu', court: 'Plus' }].map((m) => `
+    <a href="#/${m.chemin}" class="${actif === m.chemin ? 'actif' : ''}" ${actif === m.chemin ? 'aria-current="page"' : ''}>
+      ${icone(m.icone, 22)}<span>${esc(m.court)}</span>
     </a>`).join('');
+
+  // --- Logo dans la barre du haut (téléphone) ---
+  marque.innerHTML = logoHtml(30);
 }
 
 /**
@@ -101,45 +190,59 @@ async function router() {
   const [chemin, requete = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const query = Object.fromEntries(new URLSearchParams(requete));
   const u = auth.utilisateurCourant();
+  const entete = document.getElementById('entete');
+  document.body.classList.toggle('connecte', Boolean(u));
 
   // Pas connecté : écran de connexion obligatoire
   if (!u) {
-    document.getElementById('entete').hidden = true;
+    entete.hidden = true;
     dessinerNavigation('');
-    return vueConnexion.afficher(conteneur, {}, async (userConnecte) => {
-      location.hash = pageAccueil(userConnecte);
-    });
+    return vueConnexion.afficher(conteneur, {}, (userConnecte) => allerA(pageAccueil(userConnecte)));
   }
 
-  document.getElementById('entete').hidden = false;
+  // Mot de passe temporaire : changement obligatoire avant d'aller plus loin
+  if (u.doitChangerMdp) {
+    entete.hidden = true;
+    dessinerNavigation('');
+    document.body.classList.remove('connecte');
+    return vueMotDePasse.afficher(conteneur, { force: true }, () => allerA(pageAccueil()));
+  }
+
+  entete.hidden = false;
 
   // Adresse vide : page d'accueil du rôle
   if (!chemin) { location.replace(pageAccueil()); return; }
 
-  // Recherche de la route correspondante
   for (const route of ROUTES) {
     const params = correspond(chemin, route.motif);
     if (!params) continue;
 
+    dessinerNavigation(chemin);
+    document.getElementById('entete-titre').textContent = route.titre;
+
     if (route.droit && !auth.peut(route.droit)) {
-      conteneur.innerHTML = `<div class="carte vide">🔒 Cet écran n'est pas accessible avec votre rôle.</div>`;
-      dessinerNavigation(chemin);
+      conteneur.innerHTML = etatVide('cadenas', 'Accès réservé', 'Cet écran n\'est pas accessible avec votre rôle.');
       return;
     }
 
-    dessinerNavigation(chemin);
-    conteneur.innerHTML = '<p class="chargement">Chargement…</p>';
+    conteneur.innerHTML = '<p class="chargement"><span class="roue"></span>Chargement…</p>';
     try {
       await route.vue.afficher(conteneur, { ...params, query });
     } catch (err) {
       console.error(err);
-      conteneur.innerHTML = `<div class="carte vide">❌ Une erreur est survenue : ${esc(err.message)}</div>`;
+      conteneur.innerHTML = etatVide('critique', 'Une erreur est survenue', err.message);
     }
     window.scrollTo(0, 0);
     return;
   }
 
-  conteneur.innerHTML = `<div class="carte vide">Page introuvable. <a href="${pageAccueil()}">Retour à l'accueil</a></div>`;
+  dessinerNavigation(chemin);
+  conteneur.innerHTML = etatVide('recherche', 'Page introuvable', `<a href="${pageAccueil()}">Retour à l'accueil</a>`);
+}
+
+/** Bloc "état vide" réutilisable (aucune donnée, accès refusé...) */
+export function etatVide(nomIcone, titre, texte = '') {
+  return `<div class="vide">${icone(nomIcone, 32)}<strong>${esc(titre)}</strong>${texte ? `<p>${texte}</p>` : ''}</div>`;
 }
 
 /** Permet à un écran de se redessiner après une modification */
@@ -156,10 +259,35 @@ export function allerA(hash) {
   else location.hash = hash;
 }
 
+/**
+ * Service worker : permet d'ouvrir l'application sans réseau.
+ * Quand une nouvelle version est publiée, un bandeau propose de recharger.
+ */
+function enregistrerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    if (!reg) return;
+    reg.addEventListener('updatefound', () => {
+      const nouveau = reg.installing;
+      nouveau?.addEventListener('statechange', () => {
+        // "controller" existe : une ancienne version tournait déjà, c'est donc une mise à jour
+        if (nouveau.state === 'activated' && navigator.serviceWorker.controller) {
+          document.getElementById('bandeau-maj').hidden = false;
+        }
+      });
+    });
+  }).catch((err) => console.warn('Service worker non enregistré', err));
+
+  document.getElementById('btn-maj').addEventListener('click', () => location.reload());
+}
+
 /** Démarrage de l'application */
 async function demarrer() {
+  demarrerDiagnostic();
+  appliquerTheme();
   await ouvrirBase();
   await chargerSiPremierLancement();
+  await chargerEntreprise();
   await auth.restaurerSession();
 
   demarrerSynchronisation();
@@ -171,11 +299,7 @@ async function demarrer() {
   window.addEventListener('hashchange', router);
   await router();
   majBadge();
-
-  // Enregistrement du service worker : c'est lui qui permet d'ouvrir l'application sans réseau
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker non enregistré', err));
-  }
+  enregistrerServiceWorker();
 }
 
 demarrer();

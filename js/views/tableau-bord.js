@@ -1,10 +1,10 @@
 /**
- * views/tableau-bord.js — Tableau de bord de la direction (et du comptable).
+ * views/tableau-bord.js — Tableau de bord de la direction.
  *
  * Répond en un coup d'œil aux questions de la direction :
  *   - Combien a-t-on dépensé par rapport au budget ?
  *   - Quels chantiers dérapent (dépenses > avancement) ?
- *   - Quelles alertes demandent une décision (achats à valider, stock bas...) ?
+ *   - Quelles alertes demandent une décision (achats à valider, stock bas, sécurité...) ?
  *
  * Les marges ne sont lues QUE si le rôle y a droit (collection séparée "marges").
  */
@@ -12,112 +12,127 @@
 import * as store from '../store.js';
 import * as auth from '../auth.js';
 import { resumeBudget, calculerAlertes, ECART_DERAPAGE } from '../metier.js';
-import { esc, fcfa, fcfaCourt, pourcent, niveauBudget } from '../utils.js';
+import { icone } from '../icones.js';
+import { esc, fcfa, fcfaCourt, pourcent, niveauBudget, pastille, dateFr, aujourdhui } from '../utils.js';
 import { exporterCsv } from '../export.js';
+import { etatVide } from '../app.js';
 
 export async function afficher(conteneur) {
   const chantiers = auth.filtrerChantiersVisibles(await store.lister('chantiers'));
   const voirMarges = auth.peut('voirMarges');
-  // Données sensibles : chargées seulement si autorisé
-  const marges = voirMarges ? await store.lister('marges') : [];
+  const marges = voirMarges ? await store.lister('marges') : []; // données sensibles : chargées seulement si autorisé
 
-  // Calcul du résumé de chaque chantier
+  // Résumé de chaque chantier
   const lignes = [];
   for (const c of chantiers) {
     const budget = await resumeBudget(c.id);
     const marge = marges.find((m) => m.chantierId === c.id);
-    const ecart = budget.pct - (c.avancement || 0); // >0 : on dépense plus vite qu'on avance
+    const ecart = budget.pct - (c.avancement || 0); // > 0 : on dépense plus vite qu'on avance
     lignes.push({ chantier: c, budget, marge, ecart, derape: ecart > ECART_DERAPAGE });
   }
 
   const totalPrevu = lignes.reduce((t, l) => t + l.budget.prevu, 0);
   const totalReel = lignes.reduce((t, l) => t + l.budget.reel, 0);
-  const nbDerapages = lignes.filter((l) => l.derape).length;
+  const derapages = lignes.filter((l) => l.derape);
   const alertes = await calculerAlertes(chantiers);
-  const demandesAttente = (await store.lister('demandesAchat', (d) => d.statut === 'en_attente')).length;
+  const demandesAttente = await store.lister('demandesAchat', (d) => d.statut === 'en_attente' && auth.estMembre(d.chantierId));
+  const montantAttente = demandesAttente.reduce((t, d) => t + d.quantite * d.prixUnitaireEstime, 0);
+  const signalements = await store.lister('signalements', (s) => s.statut === 'ouvert' && auth.estMembre(s.chantierId));
+  const totalMarche = marges.reduce((t, m) => t + Number(m.montantMarche || 0), 0);
+
+  // Le message principal du tableau de bord (la "une")
+  const titre = derapages.length
+    ? `${derapages.length} chantier${derapages.length > 1 ? 's' : ''} sur ${chantiers.length} dépense${derapages.length > 1 ? 'nt' : ''} plus vite qu'il${derapages.length > 1 ? 's' : ''} n'avance${derapages.length > 1 ? 'nt' : ''}`
+    : 'Tous les chantiers avancent au rythme de leurs dépenses';
 
   conteneur.innerHTML = `
-    <div class="ligne-titre">
-      <h1>📊 Tableau de bord</h1>
-      ${auth.peut('exporter') ? '<button class="btn btn-secondaire" id="btn-export" type="button">⬇️ Excel</button>' : ''}
-    </div>
+    <section class="une">
+      <div>
+        <p class="surtitre">Situation au ${dateFr(aujourdhui())}</p>
+        <h2>${esc(titre)}</h2>
+      </div>
+      ${auth.peut('exporter') ? `<button class="btn btn-secondaire" id="btn-export" type="button">${icone('telecharger', 18)}Exporter</button>` : ''}
+    </section>
 
-    <!-- Tuiles de chiffres clés -->
     <div class="tuiles">
       <div class="tuile">
-        <span class="tuile-label">Budget total</span>
+        <span class="tuile-label">Budget engagé</span>
         <span class="tuile-valeur">${fcfaCourt(totalPrevu)}</span>
+        <span class="tuile-detail">${chantiers.length} chantier(s)${voirMarges && totalMarche ? ` · marchés ${fcfaCourt(totalMarche)}` : ''}</span>
       </div>
       <div class="tuile">
-        <span class="tuile-label">Dépensé</span>
+        <span class="tuile-label">Dépensé à ce jour</span>
         <span class="tuile-valeur">${fcfaCourt(totalReel)}</span>
+        <div class="jauge jauge-fine"><div class="jauge-remplie ${niveauBudget(pourcent(totalReel, totalPrevu)).classe}" style="width:${Math.min(pourcent(totalReel, totalPrevu), 100)}%"></div></div>
         <span class="tuile-detail">${pourcent(totalReel, totalPrevu)} % du budget</span>
-      </div>
-      <div class="tuile">
-        <span class="tuile-label">Chantiers en dérapage</span>
-        <span class="tuile-valeur">${nbDerapages} / ${chantiers.length}</span>
       </div>
       <a class="tuile tuile-lien" href="#/achats?filtre=en_attente">
         <span class="tuile-label">Achats à valider</span>
-        <span class="tuile-valeur">${demandesAttente}</span>
+        <span class="tuile-valeur">${demandesAttente.length}</span>
+        <span class="tuile-detail">${fcfaCourt(montantAttente)} en attente</span>
+      </a>
+      <a class="tuile tuile-lien" href="#/signalements">
+        <span class="tuile-label">Signalements ouverts</span>
+        <span class="tuile-valeur">${signalements.length}</span>
+        <span class="tuile-detail">${signalements.filter((s) => s.urgence === 'urgent').length} urgent(s)</span>
       </a>
     </div>
 
-    <!-- Alertes -->
-    <h2>Alertes (${alertes.length})</h2>
-    ${alertes.length ? `
-      <ul class="liste-alertes">
-        ${alertes.map((a) => `<li class="alerte alerte-${a.niveau}"><a href="${esc(a.lien)}">${a.icone} ${esc(a.texte)}</a></li>`).join('')}
-      </ul>` : '<div class="carte vide">✅ Aucune alerte.</div>'}
-
-    <!-- Chantiers : coût consommé comparé à l'avancement physique -->
-    <h2>Chantiers : budget consommé et avancement</h2>
-    <p class="aide">Deux barres par chantier : 💰 part du budget déjà dépensée, 🧱 avancement réel des travaux.
-      Si la première dépasse la seconde de plus de ${ECART_DERAPAGE} points, le chantier « dérape ».</p>
-
-    ${lignes.map((l) => {
-      const niveau = niveauBudget(l.budget.pct);
-      return `
-      <a class="carte carte-lien" href="#/chantier/${esc(l.chantier.id)}">
-        <div class="ligne-titre">
-          <strong>${esc(l.chantier.nom)}</strong>
-          ${l.derape
-            ? '<span class="statut statut-attention">📉 Dérapage</span>'
-            : `<span class="statut statut-${niveau.classe}">${niveau.icone} ${niveau.texte}</span>`}
+    <div class="grille-tableau">
+      <section>
+        <h3 class="section-titre">Budget consommé et avancement des travaux</h3>
+        <p class="aide">Pour chaque chantier : la part du budget déjà dépensée, puis l'avancement réel.
+          Un écart de plus de ${ECART_DERAPAGE} points signale un dérapage.</p>
+        <div class="carte liste-chantiers">
+          ${lignes.map((l) => {
+            const n = niveauBudget(l.budget.pct);
+            return `
+            <a class="ligne-chantier" href="#/chantier/${esc(l.chantier.id)}">
+              <div class="ligne-titre">
+                <div><strong>${esc(l.chantier.nom)}</strong>
+                  <div class="meta">${fcfaCourt(l.budget.reel)} sur ${fcfaCourt(l.budget.prevu)}${l.marge ? ` · ${icone('cadenas', 13)} marge prévue ${l.marge.margePrevuePct} %` : ''}</div></div>
+                ${l.derape ? pastille('attention', 'derapage', `Écart +${l.ecart} pts`) : pastille(n.classe, n.icone, n.texte)}
+              </div>
+              <div class="barres">
+                <span>Budget</span>
+                <div class="jauge"><div class="jauge-remplie ${n.classe}" style="width:${Math.min(l.budget.pct, 100)}%"></div></div>
+                <strong>${l.budget.pct} %</strong>
+                <span>Travaux</span>
+                <div class="jauge"><div class="jauge-remplie neutre" style="width:${Math.min(l.chantier.avancement || 0, 100)}%"></div></div>
+                <strong>${l.chantier.avancement || 0} %</strong>
+              </div>
+            </a>`;
+          }).join('') || etatVide('chantier', 'Aucun chantier')}
         </div>
-        <div class="barre-double">
-          <span class="barre-label">💰 Budget ${l.budget.pct} %</span>
-          <div class="jauge"><div class="jauge-remplie ${niveau.classe}" style="width:${Math.min(l.budget.pct, 100)}%"></div></div>
-          <span class="barre-label">🧱 Avancement ${l.chantier.avancement || 0} %</span>
-          <div class="jauge"><div class="jauge-remplie neutre" style="width:${Math.min(l.chantier.avancement || 0, 100)}%"></div></div>
-        </div>
-        <div class="mini-stats">
-          <span>Prévu : ${fcfaCourt(l.budget.prevu)}</span>
-          <span>Dépensé : ${fcfaCourt(l.budget.reel)}</span>
-          ${l.marge ? `<span>🔒 Marché : ${fcfaCourt(l.marge.montantMarche)} · marge prévue ${l.marge.margePrevuePct} %</span>` : ''}
-        </div>
-      </a>`;
-    }).join('') || '<div class="carte vide">Aucun chantier.</div>'}
 
-    <!-- Vue tableau : les mêmes chiffres, lisibles sans les couleurs -->
-    <details class="carte">
-      <summary>Voir sous forme de tableau</summary>
-      <div class="tableau-scroll">
-        <table>
-          <thead><tr><th>Chantier</th><th>Prévu</th><th>Dépensé</th><th>% budget</th><th>% avancement</th><th>Écart</th></tr></thead>
-          <tbody>
-            ${lignes.map((l) => `<tr>
-              <td>${esc(l.chantier.nom)}</td>
-              <td class="num">${fcfa(l.budget.prevu)}</td>
-              <td class="num">${fcfa(l.budget.reel)}</td>
-              <td class="num">${l.budget.pct} %</td>
-              <td class="num">${l.chantier.avancement || 0} %</td>
-              <td class="num">${l.ecart > 0 ? '+' : ''}${l.ecart} pts</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-    </details>
+        <details class="carte details-tableau">
+          <summary>Voir les chiffres sous forme de tableau</summary>
+          <div class="defilement">
+            <table class="tableau">
+              <thead><tr><th>Chantier</th><th class="num">Prévu</th><th class="num">Dépensé</th><th class="num">Budget</th><th class="num">Travaux</th><th class="num">Écart</th></tr></thead>
+              <tbody>
+                ${lignes.map((l) => `<tr>
+                  <td>${esc(l.chantier.nom)}</td>
+                  <td class="num">${fcfa(l.budget.prevu)}</td>
+                  <td class="num">${fcfa(l.budget.reel)}</td>
+                  <td class="num">${l.budget.pct} %</td>
+                  <td class="num">${l.chantier.avancement || 0} %</td>
+                  <td class="num">${l.ecart > 0 ? '+' : ''}${l.ecart} pts</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section>
+        <h3 class="section-titre">Alertes <span class="compteur-titre">${alertes.length}</span></h3>
+        ${alertes.length ? `
+          <ul class="liste-alertes">
+            ${alertes.map((a) => `<li class="alerte alerte-${a.niveau}"><a href="${esc(a.lien)}">${icone(a.icone, 18)}<span>${esc(a.texte)}</span></a></li>`).join('')}
+          </ul>` : etatVide('ok', 'Aucune alerte', 'Tous les indicateurs sont au vert.')}
+      </section>
+    </div>
   `;
 
   // Export Excel du tableau de bord

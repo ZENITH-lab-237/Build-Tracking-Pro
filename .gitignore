@@ -13,3 +13,6 @@ serviceAccountKey.json
 # Fichiers système
 .DS_Store
 Thumbs.db
+
+# Identifiants et mots de passe des comptes (NE JAMAIS PUBLIER)
+prive/

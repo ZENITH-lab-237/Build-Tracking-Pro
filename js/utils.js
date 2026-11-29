@@ -5,6 +5,8 @@
  * elles formatent, calculent ou affichent des messages.
  */
 
+import { icone } from './icones.js';
+
 /**
  * Protège un texte avant de l'insérer dans la page (sécurité).
  * Sans cela, un texte saisi comme "<script>..." pourrait être exécuté
@@ -87,9 +89,22 @@ export function pourcent(partie, total) {
  * La couleur n'est jamais seule : il y a toujours une icône et un mot.
  */
 export function niveauBudget(pct) {
-  if (pct >= 100) return { classe: 'critique', icone: '⛔', texte: 'Dépassé' };
-  if (pct >= 80) return { classe: 'attention', icone: '⚠️', texte: 'Attention' };
-  return { classe: 'ok', icone: '✅', texte: 'Normal' };
+  if (pct >= 100) return { classe: 'critique', icone: 'critique', texte: 'Dépassé' };
+  if (pct >= 80) return { classe: 'attention', icone: 'alerte', texte: 'Attention' };
+  return { classe: 'ok', icone: 'ok', texte: 'Normal' };
+}
+
+/**
+ * Pastille d'état prête à afficher : icône + texte (jamais la couleur seule).
+ *   classe : 'ok' | 'attention' | 'critique' | 'info' | 'neutre'
+ */
+export function pastille(classe, nomIcone, texte) {
+  return `<span class="pastille pastille-${classe}">${icone(nomIcone, 15)}${esc(texte)}</span>`;
+}
+
+/** Initiales d'un nom, pour les avatars : "Paul Nkoulou" -> "PN" */
+export function initiales(nom) {
+  return String(nom || '?').split(/[\s-]+/).filter(Boolean).slice(0, 2).map((m) => m[0].toUpperCase()).join('');
 }
 
 /** Raccourci pour sélectionner un élément de la page */
@@ -108,11 +123,18 @@ export function $$(selecteur, parent = document) {
  */
 export function toast(message, type = 'ok') {
   const zone = document.getElementById('toasts');
+  if (!zone) return;
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.textContent = message; // textContent : aucun risque XSS
+  el.setAttribute('role', type === 'erreur' ? 'alert' : 'status');
+  el.innerHTML = icone({ ok: 'ok', erreur: 'critique', info: 'info' }[type] || 'info', 18);
+  const texte = document.createElement('span');
+  texte.textContent = message; // textContent : aucun risque XSS
+  el.appendChild(texte);
   zone.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+  // Pas plus de 3 messages à la fois
+  while (zone.children.length > 3) zone.firstElementChild.remove();
+  setTimeout(() => { el.classList.add('sortie'); setTimeout(() => el.remove(), 250); }, 3500);
 }
 
 /**

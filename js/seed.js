@@ -11,18 +11,31 @@
 
 import * as db from './db.js';
 import { aujourdhui, decalerJours } from './utils.js';
+import { COMPTES_DEMO } from './comptes-demo.js';
+
+/**
+ * Version des données de démo. À augmenter quand leur structure change :
+ * les téléphones qui ont d'anciennes données de démo les rechargent alors automatiquement.
+ */
+const VERSION_DEMO = 2;
+
+/** Profil de l'entreprise (modifiable par le compte de maintenance : nom, logo, couleur) */
+export const ENTREPRISE_DEFAUT = {
+  id: 'entreprise',
+  raisonSociale: 'Entreprise BTP Démo',
+  sigle: 'BTP Démo',
+  slogan: 'Construire avec rigueur',
+  adresse: 'B.P. 0000',
+  ville: 'Douala, Cameroun',
+  telephone: '+237 6XX XX XX XX',
+  email: 'contact@exemple.cm',
+  niu: '',
+  rccm: '',
+  couleur: '#e8590c',
+  logo: '', // image en data URL (vide = logo par défaut)
+};
 
 const J = (n) => decalerJours(aujourdhui(), n); // J(-3) = il y a 3 jours
-
-/** Profils de démonstration (un par rôle, + un 2e chef de chantier) */
-const utilisateurs = [
-  { id: 'u_dir', nom: 'M. Ekotto (démo)', role: 'direction', chantiers: [] },
-  { id: 'u_cpt', nom: 'Mme Ngo Bassa (démo)', role: 'comptable', chantiers: [] },
-  { id: 'u_cdt', nom: 'Ing. Fotso (démo)', role: 'conducteur', chantiers: ['ch_1', 'ch_2'] },
-  { id: 'u_chf1', nom: 'Paul, chef de chantier (démo)', role: 'chef_chantier', chantiers: ['ch_1'] },
-  { id: 'u_chf2', nom: 'Aminatou, cheffe de chantier (démo)', role: 'chef_chantier', chantiers: ['ch_2', 'ch_3'] },
-  { id: 'u_mag', nom: 'Thierry, magasinier (démo)', role: 'magasinier', chantiers: ['ch_1', 'ch_2', 'ch_3'] },
-];
 
 /** Chantiers. NB : la marge et le montant du marché sont dans "marges" (données sensibles). */
 const chantiers = [
@@ -117,27 +130,40 @@ const mouvementsStock = [
 
 const demandesAchat = [
   { id: 'da_demo_1', numero: 'DA-0001', chantierId: 'ch_1', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_1_gros_oeuvre', quantite: 300, prixUnitaireEstime: 5_200, fournisseur: 'Cimenterie fictive', urgence: 'urgent', commentaire: 'Dalle R+2 prévue la semaine prochaine', statut: 'en_attente', creePar: 'u_chf1', creeLe: J(-1) + 'T09:00:00.000Z', modifieLe: J(-1) + 'T09:00:00.000Z', modifiePar: 'u_chf1' },
-  { id: 'da_demo_2', numero: 'DA-0002', chantierId: 'ch_2', articleId: 'art_parpaing', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 1500, prixUnitaireEstime: 400, fournisseur: 'Briqueterie fictive', urgence: 'normal', commentaire: '', statut: 'validee', validePar: 'u_dir', dateValidation: J(-1), creePar: 'u_chf2', creeLe: J(-3) + 'T09:00:00.000Z', modifieLe: J(-1) + 'T09:00:00.000Z', modifiePar: 'u_dir' },
-  { id: 'da_demo_3', numero: 'DA-0003', chantierId: 'ch_3', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_3_gros_oeuvre', quantite: 80, prixUnitaireEstime: 5_300, fournisseur: '', urgence: 'normal', commentaire: 'Socle du château d\'eau', statut: 'commandee', validePar: 'u_cdt', dateValidation: J(-4), dateCommande: J(-3), creePar: 'u_chf2', creeLe: J(-5) + 'T09:00:00.000Z', modifieLe: J(-3) + 'T09:00:00.000Z', modifiePar: 'u_mag' },
+  { id: 'da_demo_2', numero: 'DA-0002', chantierId: 'ch_2', articleId: 'art_parpaing', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 1500, prixUnitaireEstime: 400, fournisseur: 'Briqueterie fictive', urgence: 'normal', commentaire: '', statut: 'validee', validePar: 'u_dg', dateValidation: J(-1), creePar: 'u_chf2', creeLe: J(-3) + 'T09:00:00.000Z', modifieLe: J(-1) + 'T09:00:00.000Z', modifiePar: 'u_dg' },
+  { id: 'da_demo_3', numero: 'DA-0003', chantierId: 'ch_3', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_3_gros_oeuvre', quantite: 80, prixUnitaireEstime: 5_300, fournisseur: '', urgence: 'normal', commentaire: 'Socle du château d\'eau', statut: 'commandee', validePar: 'u_cdt2', dateValidation: J(-4), dateCommande: J(-3), creePar: 'u_chf3', creeLe: J(-5) + 'T09:00:00.000Z', modifieLe: J(-3) + 'T09:00:00.000Z', modifiePar: 'u_ach' },
+  { id: 'da_demo_4', numero: 'DA-0004', chantierId: 'ch_2', articleId: 'art_ha10', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 250, prixUnitaireEstime: 4_800, fournisseur: 'Aciérie fictive', urgence: 'normal', commentaire: 'Chaînages hauts', statut: 'en_attente', creePar: 'u_chf2', creeLe: J(0) + 'T07:30:00.000Z', modifieLe: J(0) + 'T07:30:00.000Z', modifiePar: 'u_chf2' },
 ];
 
 const rapports = [
-  { id: 'rap_demo_1', chantierId: 'ch_1', date: J(-1), meteo: 'soleil', effectif: 24, travaux: 'Ferraillage des poteaux R+2.\nCoffrage de la dalle (50 %).', incidents: 'Coupure d\'électricité 2 h, groupe électrogène utilisé.', photos: [], position: null, auteurId: 'u_chf1', creePar: 'u_chf1', creeLe: J(-1) + 'T17:00:00.000Z', modifieLe: J(-1) + 'T17:00:00.000Z', modifiePar: 'u_chf1' },
-  { id: 'rap_demo_2', chantierId: 'ch_3', date: J(-1), meteo: 'pluie', effectif: 8, travaux: 'Forage : 42 m atteints.', incidents: 'Arrêt 3 h à cause de la pluie.', photos: [], position: null, auteurId: 'u_chf2', creePar: 'u_chf2', creeLe: J(-1) + 'T16:30:00.000Z', modifieLe: J(-1) + 'T16:30:00.000Z', modifiePar: 'u_chf2' },
+  { id: 'rap_demo_1', chantierId: 'ch_1', date: J(-1), meteo: 'soleil', effectif: 24, travaux: 'Ferraillage des poteaux R+2.\nCoffrage de la dalle (50 %).', incidents: 'Coupure d\'électricité 2 h, groupe électrogène utilisé.', securite: { epi: true, balisage: true, accident: false, observations: '' }, photos: [], position: null, auteurId: 'u_chf1', creePar: 'u_chf1', creeLe: J(-1) + 'T17:00:00.000Z', modifieLe: J(-1) + 'T17:00:00.000Z', modifiePar: 'u_chf1' },
+  { id: 'rap_demo_2', chantierId: 'ch_3', date: J(-1), meteo: 'pluie', effectif: 8, travaux: 'Forage : 42 m atteints.', incidents: 'Arrêt 3 h à cause de la pluie.', securite: { epi: false, balisage: true, accident: false, observations: '2 ouvriers sans casque, rappel fait.' }, photos: [], position: null, auteurId: 'u_chf3', creePar: 'u_chf3', creeLe: J(-1) + 'T16:30:00.000Z', modifieLe: J(-1) + 'T16:30:00.000Z', modifiePar: 'u_chf2' },
+];
+
+/** Signalements remontés par les équipes (problème, besoin, sécurité) */
+const signalements = [
+  { id: 'sig_demo_1', chantierId: 'ch_1', type: 'materiel', urgence: 'urgent', titre: 'Bétonnière en panne', description: 'La bétonnière n°2 ne démarre plus depuis ce matin.', statut: 'ouvert', photos: [], auteurId: 'u_eq1', creePar: 'u_eq1', creeLe: J(0) + 'T08:15:00.000Z', modifieLe: J(0) + 'T08:15:00.000Z', modifiePar: 'u_eq1' },
+  { id: 'sig_demo_2', chantierId: 'ch_2', type: 'securite', urgence: 'normal', titre: 'Garde-corps manquant au R+1', description: 'Côté façade est, le garde-corps provisoire a été retiré.', statut: 'traite', reponse: 'Garde-corps reposé le jour même.', traitePar: 'u_chf2', dateTraitement: J(-1) + 'T15:00:00.000Z', photos: [], auteurId: 'u_eq3', creePar: 'u_eq3', creeLe: J(-2) + 'T10:00:00.000Z', modifieLe: J(-1) + 'T15:00:00.000Z', modifiePar: 'u_chf2' },
 ];
 
 /** Charge toutes les données de démo (efface d'abord l'existant) */
 export async function chargerDonneesDemo() {
   for (const nom of db.COLLECTIONS) await db.vider(nom);
-  const tout = { utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports };
+  const utilisateurs = COMPTES_DEMO.map((c) => ({ ...c, chantiers: [...c.chantiers], mdp: { ...c.mdp } }));
+  const parametres = [{ ...ENTREPRISE_DEFAUT }];
+  const tout = { parametres, utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports, signalements };
   for (const [collection, docs] of Object.entries(tout)) {
     for (const doc of docs) await db.ecrire(collection, doc);
   }
-  localStorage.setItem('btp_demo_chargee', '1');
+  localStorage.setItem('btp_version_demo', String(VERSION_DEMO));
 }
 
-/** Au premier lancement uniquement */
+/**
+ * Au premier lancement, ou si les données de démo sont d'une ancienne version
+ * (ex. comptes sans mot de passe de la version 1), on recharge la démo.
+ */
 export async function chargerSiPremierLancement() {
   const existants = await db.toutLire('utilisateurs');
-  if (!existants.length) await chargerDonneesDemo();
+  const versionLocale = Number(localStorage.getItem('btp_version_demo') || 0);
+  if (!existants.length || versionLocale < VERSION_DEMO) await chargerDonneesDemo();
 }

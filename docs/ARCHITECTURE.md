@@ -28,6 +28,14 @@
 2. `app.js` (fonction `router`) trouve la route, vérifie le droit éventuel, puis appelle `afficher(conteneur, params)` de la vue.
 3. La vue lit les données (`store.lister`), construit le HTML, puis branche les boutons.
 4. Après un enregistrement, la vue appelle `rafraichir()` ou `allerA(adresse)` pour se redessiner.
+5. Les saisies passent par les fenêtres de `ui.js` (`formulaire`, `confirmer`, `information`) et jamais par `prompt`/`confirm` du navigateur.
+
+## La connexion (prototype)
+
+- Les comptes sont dans la collection `utilisateurs`, avec l'empreinte PBKDF2-SHA256 du mot de passe (100 000 itérations, sel aléatoire). Il n'y a jamais de mot de passe en clair.
+- `auth.connecter()` recalcule l'empreinte (Web Crypto) et la compare en temps constant. Après 5 échecs, le compte est bloqué 5 minutes. Chaque tentative est tracée dans le journal.
+- En cas de succès, un jeton aléatoire est enregistré à la fois dans le compte et dans `localStorage` : la session ne peut pas être reprise en tapant simplement un identifiant.
+- Les comptes de démo sont générés par `scripts/generer-comptes-demo.mjs`. Les mots de passe en clair ne sortent que dans `prive/`, jamais dans Git.
 
 ## Le mode hors ligne
 
@@ -40,7 +48,7 @@
 | Étape | Fichier | Changement |
 |---|---|---|
 | 1 | — | Créer **deux** projets Firebase (test et production), alertes de budget, deux propriétaires |
-| 2 | `auth.js` | Remplacer `connecter()` par `signInWithEmailAndPassword` ; lire le rôle dans `utilisateurs/{uid}` |
+| 2 | `auth.js` | Remplacer la vérification PBKDF2 locale par `signInWithEmailAndPassword` (identifiant → e-mail technique, ex. `chef.nkoulou@btp.local`) ; lire le rôle dans `utilisateurs/{uid}` ; supprimer `mdp` et `jetonSession` des documents ; la création des comptes passe par l'Admin SDK (Cloud Function) |
 | 3 | `store.js` | Remplacer les appels `db.*` par `getDocs` / `setDoc` de Firestore, avec la persistance hors ligne activée (`persistentLocalCache`) |
 | 4 | `store.js` | Écrire le journal avec `writeBatch` dans la même opération que le document |
 | 5 | `sync.js` | Garder la file **uniquement pour les photos** (envoi vers Cloud Storage) ; Firestore synchronise le reste |

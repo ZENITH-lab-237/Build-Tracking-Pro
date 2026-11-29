@@ -106,14 +106,17 @@ export async function receptionnerDemande(demande, quantiteRecue, prixUnitaireRe
 
 /**
  * Liste des alertes pour les chantiers donnés.
- * Chaque alerte : { niveau: 'critique'|'attention'|'info', icone, texte, lien }
+ * Chaque alerte : { niveau: 'critique'|'attention'|'info', icone (nom dans icones.js), texte, lien }
  */
 export async function calculerAlertes(chantiers) {
   const alertes = [];
-  const [demandes, rapports] = await Promise.all([
-    store.lister('demandesAchat', (d) => d.statut === 'en_attente'),
+  const [toutesDemandes, rapports] = await Promise.all([
+    store.lister('demandesAchat'),
     store.lister('rapports'),
   ]);
+  const demandes = toutesDemandes.filter((d) => d.statut === 'en_attente');
+  const ilYa7Jours = decalerJours(aujourdhui(), -7);
+  const ilYa3Jours = decalerJours(aujourdhui(), -3);
 
   for (const chantier of chantiers) {
     const budget = await resumeBudget(chantier.id);
@@ -122,16 +125,16 @@ export async function calculerAlertes(chantiers) {
     // 1. Lignes de budget dépassées ou proches du dépassement
     for (const ligne of budget.lignes) {
       if (ligne.pct >= 100) {
-        alertes.push({ niveau: 'critique', icone: '⛔', texte: `${chantier.nom} : « ${ligne.libelle} » dépassé (${ligne.pct} %)`, lien });
+        alertes.push({ niveau: 'critique', icone: 'critique', texte: `${chantier.nom} : « ${ligne.libelle} » dépassé (${ligne.pct} %)`, lien });
       } else if (ligne.pct >= SEUIL_ALERTE_BUDGET) {
-        alertes.push({ niveau: 'attention', icone: '⚠️', texte: `${chantier.nom} : « ${ligne.libelle} » à ${ligne.pct} % du budget`, lien });
+        alertes.push({ niveau: 'attention', icone: 'alerte', texte: `${chantier.nom} : « ${ligne.libelle} » à ${ligne.pct} % du budget`, lien });
       }
     }
 
     // 2. Dérapage : on a dépensé beaucoup plus que l'avancement réel des travaux
     if (chantier.statut === 'en_cours' && budget.pct > (chantier.avancement || 0) + ECART_DERAPAGE) {
       alertes.push({
-        niveau: 'attention', icone: '📉',
+        niveau: 'attention', icone: 'derapage',
         texte: `${chantier.nom} : ${budget.pct} % du budget dépensé pour ${chantier.avancement || 0} % d'avancement`,
         lien,
       });
@@ -140,7 +143,7 @@ export async function calculerAlertes(chantiers) {
     // 3. Stock bas
     const stock = await stockChantier(chantier.id);
     for (const s of stock.filter((x) => x.bas)) {
-      alertes.push({ niveau: 'attention', icone: '📦', texte: `${chantier.nom} : stock bas — ${s.article.nom} (${nombre(s.quantite)} ${s.article.unite})`, lien: `#/stocks?chantier=${chantier.id}` });
+      alertes.push({ niveau: 'attention', icone: 'stock', texte: `${chantier.nom} : stock bas — ${s.article.nom} (${nombre(s.quantite)} ${s.article.unite})`, lien: `#/stocks?chantier=${chantier.id}` });
     }
 
     // 4. Pas de rapport journalier récent
@@ -148,14 +151,30 @@ export async function calculerAlertes(chantiers) {
       const dateLimite = decalerJours(aujourdhui(), -JOURS_SANS_RAPPORT);
       const recent = rapports.some((r) => r.chantierId === chantier.id && r.date >= dateLimite);
       if (!recent) {
-        alertes.push({ niveau: 'info', icone: '📝', texte: `${chantier.nom} : aucun rapport journalier depuis plus de ${JOURS_SANS_RAPPORT} jours`, lien: '#/rapports' });
+        alertes.push({ niveau: 'info', icone: 'rapport', texte: `${chantier.nom} : aucun rapport journalier depuis plus de ${JOURS_SANS_RAPPORT} jours`, lien: '#/rapports' });
       }
     }
 
     // 5. Demandes d'achat qui attendent une validation
     const enAttente = demandes.filter((d) => d.chantierId === chantier.id).length;
     if (enAttente) {
-      alertes.push({ niveau: 'info', icone: '🛒', texte: `${chantier.nom} : ${enAttente} demande(s) d'achat à valider`, lien: '#/achats' });
+      alertes.push({ niveau: 'info', icone: 'achats', texte: `${chantier.nom} : ${enAttente} demande(s) d'achat à valider`, lien: '#/achats?filtre=en_attente' });
+    }
+
+    // 6. Achats validés mais pas encore commandés depuis plus de 3 jours
+    const nonCommandees = toutesDemandes.filter((d) => d.chantierId === chantier.id && d.statut === 'validee'
+      && (d.dateValidation || '').slice(0, 10) <= ilYa3Jours).length;
+    if (nonCommandees) {
+      alertes.push({ niveau: 'attention', icone: 'camion', texte: `${chantier.nom} : ${nonCommandees} achat(s) validé(s) non commandé(s) depuis plus de 3 jours`, lien: '#/achats?filtre=validee' });
+    }
+
+    // 7. Sécurité (QHSE) : accident ou équipements de protection non portés cette semaine
+    const problemesSecurite = rapports.filter((r) => r.chantierId === chantier.id && r.date >= ilYa7Jours
+      && r.securite && (r.securite.accident || r.securite.epi === false));
+    if (problemesSecurite.some((r) => r.securite.accident)) {
+      alertes.push({ niveau: 'critique', icone: 'bouclier', texte: `${chantier.nom} : accident déclaré cette semaine`, lien: `#/rapports?chantier=${chantier.id}` });
+    } else if (problemesSecurite.length) {
+      alertes.push({ niveau: 'attention', icone: 'bouclier', texte: `${chantier.nom} : équipements de protection non portés (${problemesSecurite.length} rapport(s))`, lien: `#/rapports?chantier=${chantier.id}` });
     }
   }
 

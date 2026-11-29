@@ -1,51 +1,148 @@
 /**
- * views/connexion.js — Écran de connexion (version prototype).
+ * views/connexion.js — Écran de connexion (identifiant + mot de passe).
  *
- * Pour les tests chez SCCP, on choisit simplement un profil de démonstration.
- * Dans la vraie version : e-mail/téléphone + mot de passe via Firebase Authentication,
- * comptes créés uniquement par l'administrateur.
+ * - Les comptes sont créés par la direction ou l'équipe de maintenance (pas d'inscription libre).
+ * - L'identifiant peut être mémorisé sur le téléphone (jamais le mot de passe).
+ * - La vérification du mot de passe est faite dans js/auth.js.
  */
 
-import * as store from '../store.js';
 import * as auth from '../auth.js';
-import { esc, toast, $$ } from '../utils.js';
+import { entreprise, logoHtml } from '../entreprise.js';
+import { icone } from '../icones.js';
+import { esc } from '../utils.js';
 
-export async function afficher(conteneur, _params, surConnexion) {
-  const utilisateurs = await store.lister('utilisateurs');
+const CLE_IDENTIFIANT = 'btp_dernier_identifiant';
+
+/** Illustration : immeuble en construction et grue (dessin SVG, sans fichier externe) */
+const ILLUSTRATION = `
+  <svg class="connexion-dessin" viewBox="0 0 420 300" aria-hidden="true">
+    <defs>
+      <linearGradient id="ciel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,.10)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></linearGradient>
+    </defs>
+    <rect x="0" y="0" width="420" height="300" fill="url(#ciel)"/>
+    <!-- Grue -->
+    <g stroke="currentColor" stroke-width="3" fill="none" opacity=".9">
+      <path d="M96 270V48M110 270V48M96 70l14-14M96 100l14-14M96 130l14-14M96 160l14-14M96 190l14-14M96 220l14-14M96 250l14-14"/>
+      <path d="M60 48h300M110 48l40-26M150 22v26M150 22l-90 26M150 22l210 26"/>
+      <path d="M300 48v70"/>
+    </g>
+    <rect x="286" y="118" width="28" height="18" rx="2" fill="var(--accent)"/>
+    <rect x="56" y="48" width="30" height="26" rx="2" fill="currentColor" opacity=".55"/>
+    <!-- Immeuble -->
+    <g fill="currentColor">
+      <rect x="170" y="150" width="190" height="120" opacity=".18"/>
+      <rect x="170" y="150" width="190" height="8" opacity=".7"/>
+      <rect x="170" y="190" width="190" height="8" opacity=".7"/>
+      <rect x="170" y="230" width="190" height="8" opacity=".7"/>
+      <rect x="170" y="150" width="8" height="120" opacity=".7"/>
+      <rect x="230" y="150" width="8" height="120" opacity=".7"/>
+      <rect x="290" y="150" width="8" height="120" opacity=".7"/>
+      <rect x="352" y="150" width="8" height="120" opacity=".7"/>
+    </g>
+    <g fill="var(--accent)">
+      <rect x="186" y="204" width="34" height="20" rx="2"/>
+      <rect x="246" y="244" width="34" height="20" rx="2" opacity=".8"/>
+      <rect x="306" y="164" width="34" height="20" rx="2" opacity=".65"/>
+    </g>
+    <path d="M20 270h390" stroke="currentColor" stroke-width="3" opacity=".6"/>
+  </svg>`;
+
+export function afficher(conteneur, _params, surConnexion) {
+  const ent = entreprise();
+  const memorise = localStorage.getItem(CLE_IDENTIFIANT) || '';
 
   conteneur.innerHTML = `
     <section class="connexion">
-      <div class="connexion-logo" aria-hidden="true">⛑️</div>
-      <h1>Build Tracking Pro</h1>
-      <p class="sous-titre">Gestion de chantiers — budget, achats, stocks, rapports</p>
-
-      <div class="carte avertissement">
-        <strong>Prototype de démonstration.</strong> Toutes les données sont fictives.
-        Choisissez un profil pour voir l'application avec les droits de ce rôle.
+      <div class="connexion-marque">
+        <div class="connexion-logo">${logoHtml(48)}<div><strong>${esc(ent.raisonSociale)}</strong><span>${esc(ent.slogan || '')}</span></div></div>
+        ${ILLUSTRATION}
+        <div class="connexion-accroche">
+          <h1>Build Tracking Pro</h1>
+          <p>Budget, achats, stocks et rapports de chantier, sur le terrain comme au bureau. Fonctionne même sans réseau.</p>
+        </div>
       </div>
 
-      <div class="liste-profils">
-        ${utilisateurs.map((u) => `
-          <button class="profil" data-id="${esc(u.id)}" type="button">
-            <span class="profil-icone" aria-hidden="true">${auth.ROLES[u.role]?.icone || '👤'}</span>
-            <span class="profil-texte">
-              <strong>${esc(u.nom)}</strong>
-              <small>${esc(auth.ROLES[u.role]?.libelle || u.role)}</small>
+      <div class="connexion-panneau">
+        <form class="connexion-form" id="form-connexion" novalidate>
+          <h2>Connexion</h2>
+          <p class="aide">Utilisez l'identifiant et le mot de passe qui vous ont été remis.</p>
+
+          <label class="champ">
+            <span>Identifiant</span>
+            <span class="champ-icone">${icone('utilisateur', 18)}
+              <input name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false"
+                     required value="${esc(memorise)}" placeholder="ex. chef.nkoulou">
             </span>
-          </button>`).join('')}
+          </label>
+
+          <label class="champ">
+            <span>Mot de passe</span>
+            <span class="champ-icone">${icone('cadenas', 18)}
+              <input name="motDePasse" type="password" autocomplete="current-password" required>
+              <button type="button" class="btn-icone" id="voir-mdp" aria-label="Afficher le mot de passe">${icone('oeil', 18)}</button>
+            </span>
+          </label>
+
+          <label class="case">
+            <input type="checkbox" name="memoriser" ${memorise ? 'checked' : ''}>
+            <span>Mémoriser mon identifiant sur cet appareil</span>
+          </label>
+
+          <p class="message-erreur" id="erreur-connexion" role="alert" hidden></p>
+
+          <button class="btn btn-primaire btn-bloc" type="submit" id="btn-connexion">Se connecter</button>
+
+          <div class="connexion-note">
+            ${icone('info', 16)}
+            <span>Prototype de démonstration : toutes les données sont fictives.
+              Mot de passe oublié ? Demandez une réinitialisation à la direction ou au support technique.</span>
+          </div>
+        </form>
       </div>
     </section>`;
 
-  // Un toucher sur un profil = connexion
-  $$('.profil', conteneur).forEach((bouton) => {
-    bouton.addEventListener('click', async () => {
-      try {
-        const u = await auth.connecter(bouton.dataset.id);
-        toast(`Bienvenue, ${u.nom}`);
-        surConnexion(u);
-      } catch (err) {
-        toast(err.message, 'erreur');
-      }
-    });
+  const form = conteneur.querySelector('#form-connexion');
+  const champMdp = form.motDePasse;
+  const zoneErreur = conteneur.querySelector('#erreur-connexion');
+  const bouton = conteneur.querySelector('#btn-connexion');
+
+  // Si l'identifiant est mémorisé, on place directement le curseur sur le mot de passe
+  (memorise ? champMdp : form.identifiant).focus();
+
+  // Afficher / masquer le mot de passe
+  const voir = conteneur.querySelector('#voir-mdp');
+  voir.addEventListener('click', () => {
+    const visible = champMdp.type === 'text';
+    champMdp.type = visible ? 'password' : 'text';
+    voir.innerHTML = icone(visible ? 'oeil' : 'oeilBarre', 18);
+    voir.setAttribute('aria-label', visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe');
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    zoneErreur.hidden = true;
+    const identifiant = form.identifiant.value.trim();
+    if (!identifiant || !champMdp.value) {
+      zoneErreur.textContent = 'Saisissez votre identifiant et votre mot de passe.';
+      zoneErreur.hidden = false;
+      return;
+    }
+
+    bouton.disabled = true;
+    bouton.innerHTML = '<span class="roue"></span>Vérification…';
+    try {
+      const u = await auth.connecter(identifiant, champMdp.value);
+      if (form.memoriser.checked) localStorage.setItem(CLE_IDENTIFIANT, identifiant.toLowerCase());
+      else localStorage.removeItem(CLE_IDENTIFIANT);
+      surConnexion(u);
+    } catch (err) {
+      zoneErreur.textContent = err.message;
+      zoneErreur.hidden = false;
+      champMdp.value = '';
+      champMdp.focus();
+    } finally {
+      bouton.disabled = false;
+      bouton.textContent = 'Se connecter';
+    }
   });
 }

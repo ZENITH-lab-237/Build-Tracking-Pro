@@ -1,25 +1,43 @@
 /**
- * auth.js — Connexion, rôles et droits d'accès.
+ * auth.js — Connexion par identifiant et mot de passe, rôles et droits d'accès.
  *
- * ⚠️ PROTOTYPE : la "connexion" consiste ici à choisir un profil de démonstration.
- * Dans la vraie version, elle sera remplacée par Firebase Authentication
- * (un compte par personne, créé uniquement par l'administrateur, pas d'inscription libre).
+ * Fonctionnement du prototype :
+ *   - Les mots de passe ne sont JAMAIS enregistrés en clair. On garde seulement leur
+ *     "empreinte" : PBKDF2-SHA256 (100 000 itérations) avec un sel aléatoire par compte.
+ *     À la connexion, on recalcule l'empreinte du mot de passe saisi et on compare.
+ *   - Après 5 échecs, le compte est bloqué 5 minutes (contre les essais au hasard).
+ *   - La session est déconnectée après 30 minutes sans activité.
  *
- * ⚠️ SÉCURITÉ : les vérifications faites dans ce fichier servent seulement
- * à adapter l'écran (cacher un bouton, un menu...). Un écran caché n'est PAS
- * une protection. La vraie protection sera assurée par les règles de sécurité
- * Firestore (voir firebase/firestore.rules), exécutées sur le serveur.
+ * ⚠️ LIMITE DU PROTOTYPE : tout se passe dans le navigateur. Une personne qui maîtrise
+ * les outils de développement peut contourner ces contrôles sur SON propre appareil.
+ * La vraie protection viendra de Firebase Authentication + des règles Firestore
+ * (voir firebase/firestore.rules), exécutées sur le serveur.
+ * Règle d'or : un écran caché n'est PAS une protection.
  */
 
 import * as db from './db.js';
+import { nouvelId } from './utils.js';
 
-/** Les rôles de l'application, avec leur nom affiché et leur icône. */
+/* ------------------------------------------------------------------ */
+/* Rôles                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Toutes les fonctions de l'entreprise (voir docs "Organisation interne d'une entreprise de BTP") */
 export const ROLES = {
-  direction:     { libelle: 'Direction',            icone: '👔' },
-  comptable:     { libelle: 'Comptable',            icone: '🧮' },
-  conducteur:    { libelle: 'Conducteur de travaux', icone: '📐' },
-  chef_chantier: { libelle: 'Chef de chantier',     icone: '👷' },
-  magasinier:    { libelle: 'Magasinier / achats',  icone: '📦' },
+  dg:                   { libelle: 'Directeur général', pole: 'Direction' },
+  daf:                  { libelle: 'Directeur administratif et financier', pole: 'Direction' },
+  comptable:            { libelle: 'Comptable', pole: 'Direction' },
+  secretaire:           { libelle: 'Secrétaire de direction', pole: 'Direction' },
+  directeur_technique:  { libelle: 'Directeur technique', pole: 'Production' },
+  directeur_travaux:    { libelle: 'Directeur des travaux', pole: 'Production' },
+  conducteur:           { libelle: 'Conducteur de travaux', pole: 'Production' },
+  chef_chantier:        { libelle: 'Chef de chantier', pole: 'Production' },
+  qhse:                 { libelle: 'Responsable QHSE', pole: 'Production' },
+  responsable_achats:   { libelle: 'Responsable des achats', pole: 'Logistique' },
+  magasinier:           { libelle: 'Magasinier', pole: 'Logistique' },
+  responsable_materiel: { libelle: 'Responsable du matériel', pole: 'Logistique' },
+  equipe:               { libelle: 'Équipe de chantier', pole: 'Production' },
+  developpeur:          { libelle: 'Maintenance (développeurs)', pole: 'Technique' },
 };
 
 /**
@@ -29,35 +47,63 @@ export const ROLES = {
  * Hypothèses à valider chez SCCP : "qui saisit, qui contrôle, qui décide".
  */
 const DROITS = {
-  voirTableauBord:    ['direction', 'comptable'],
-  voirTousChantiers:  ['direction', 'comptable'],        // les autres ne voient que leurs chantiers
-  voirMarges:         ['direction', 'comptable'],        // marges et montant du marché : sensibles
-  creerChantier:      ['direction'],
-  modifierBudget:     ['direction', 'conducteur'],
-  modifierAvancement: ['direction', 'conducteur', 'chef_chantier'],
-  saisirDepense:      ['direction', 'comptable', 'conducteur', 'chef_chantier'],
-  creerDemandeAchat:  ['conducteur', 'chef_chantier', 'magasinier'],
-  validerAchat:       ['direction', 'conducteur'],       // conducteur : seulement sous le seuil (voir SEUIL_VALIDATION_CONDUCTEUR)
-  passerCommande:     ['magasinier', 'conducteur', 'direction'],
-  receptionner:       ['magasinier', 'chef_chantier'],
-  mouvementStock:     ['magasinier', 'chef_chantier'],
-  gererArticles:      ['magasinier', 'direction'],
-  rapportJournalier:  ['chef_chantier', 'conducteur'],
-  voirHistorique:     ['direction', 'comptable'],
-  exporter:           ['direction', 'comptable', 'conducteur'],
+  // Pilotage
+  voirTableauBord:    ['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'],
+  voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
+  voirMarges:         ['dg', 'daf', 'comptable'],             // marges et montant du marché : sensibles
+  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
+  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur'],
+  exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
+  // Chantiers et budget
+  creerChantier:      ['dg', 'directeur_technique'],
+  gererEquipes:       ['dg', 'directeur_technique', 'directeur_travaux'],
+  modifierBudget:     ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
+  supprimerBudget:    ['dg'],
+  modifierAvancement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier'],
+  saisirDepense:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_materiel'],
+  // Achats et stocks
+  voirAchatsStocks:   ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse'],
+  creerDemandeAchat:  ['conducteur', 'chef_chantier', 'magasinier', 'responsable_achats', 'responsable_materiel', 'directeur_travaux', 'directeur_technique'],
+  validerAchat:       ['dg', 'daf', 'directeur_technique', 'directeur_travaux', 'conducteur'], // chacun jusqu'à son seuil
+  passerCommande:     ['responsable_achats', 'magasinier', 'dg'],
+  receptionner:       ['magasinier', 'chef_chantier', 'responsable_achats'],
+  mouvementStock:     ['magasinier', 'chef_chantier', 'responsable_materiel'],
+  gererArticles:      ['responsable_achats', 'magasinier', 'dg'],
+  // Terrain
+  rapportJournalier:  ['chef_chantier', 'conducteur', 'directeur_travaux', 'qhse'],
+  creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
+  traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
+  // Administration et maintenance
+  gererComptes:       ['dg', 'developpeur'],
+  gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
+  maintenance:        ['developpeur'],                          // console technique
 };
 
 /**
- * Au-dessus de ce montant, seule la direction peut valider un achat.
- * (Valeur d'exemple, à fixer avec la direction de SCCP.)
+ * Montant maximum (FCFA) qu'un rôle peut valider seul pour une demande d'achat.
+ * Au-dessus, la décision remonte au niveau supérieur. Valeurs d'exemple, à fixer avec SCCP.
  */
-export const SEUIL_VALIDATION_CONDUCTEUR = 500_000; // FCFA
+export const SEUILS_VALIDATION = {
+  conducteur: 500_000,
+  directeur_travaux: 2_000_000,
+  directeur_technique: 5_000_000,
+  daf: Infinity,
+  dg: Infinity,
+};
 
-/** Déconnexion automatique après une période sans activité (sécurité si le téléphone est perdu) */
-const DELAI_INACTIVITE_MS = 30 * 60 * 1000; // 30 minutes
+/** Paramètres de sécurité */
+export const ITERATIONS_PBKDF2 = 100_000;      // doit rester identique au script de génération
+const MAX_ECHECS = 5;                           // tentatives avant blocage
+const DUREE_BLOCAGE_MS = 5 * 60 * 1000;         // 5 minutes
+const DELAI_INACTIVITE_MS = 30 * 60 * 1000;     // déconnexion automatique après 30 min
+const LONGUEUR_MIN_MDP = 10;
 
 const CLE_SESSION = 'btp_session';
 let utilisateur = null; // utilisateur connecté (gardé en mémoire)
+
+/* ------------------------------------------------------------------ */
+/* Droits                                                              */
+/* ------------------------------------------------------------------ */
 
 /** Renvoie l'utilisateur connecté, ou null */
 export function utilisateurCourant() {
@@ -78,16 +124,14 @@ export function peut(action, u = utilisateur) {
   return roles.includes(u.role);
 }
 
-/**
- * Cas particulier : validation d'un achat selon son montant.
- * La direction valide tout ; le conducteur seulement les petits montants
- * de ses propres chantiers.
- */
+/** Seuil de validation d'achat de l'utilisateur (0 s'il ne valide pas) */
+export function seuilValidation(u = utilisateur) {
+  return u ? SEUILS_VALIDATION[u.role] || 0 : 0;
+}
+
+/** L'utilisateur peut-il valider cette demande (montant + appartenance au chantier) ? */
 export function peutValiderMontant(montant, chantierId, u = utilisateur) {
-  if (!u) return false;
-  if (u.role === 'direction') return true;
-  if (u.role === 'conducteur') return montant <= SEUIL_VALIDATION_CONDUCTEUR && estMembre(chantierId, u);
-  return false;
+  return peut('validerAchat', u) && montant <= seuilValidation(u) && estMembre(chantierId, u);
 }
 
 /** Vrai si l'utilisateur fait partie de l'équipe du chantier (ou voit tous les chantiers) */
@@ -102,38 +146,178 @@ export function filtrerChantiersVisibles(chantiers, u = utilisateur) {
   return chantiers.filter((c) => estMembre(c.id, u));
 }
 
-/** Connexion (prototype) : on mémorise l'id du profil choisi */
-export async function connecter(idUtilisateur) {
-  const u = await db.lire('utilisateurs', idUtilisateur);
-  if (!u || u.actif === false) throw new Error('Compte introuvable ou désactivé');
-  utilisateur = u;
-  localStorage.setItem(CLE_SESSION, JSON.stringify({ id: u.id, derniereActivite: Date.now() }));
-  return u;
+/* ------------------------------------------------------------------ */
+/* Mots de passe                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Convertit des octets en texte base64 et inversement */
+const versBase64 = (octets) => btoa(String.fromCharCode(...new Uint8Array(octets)));
+const depuisBase64 = (texte) => Uint8Array.from(atob(texte), (c) => c.charCodeAt(0));
+
+/**
+ * Calcule l'empreinte d'un mot de passe avec la Web Crypto API du navigateur.
+ * (Nécessite HTTPS ou localhost : c'est le cas sur Firebase Hosting / GitHub Pages.)
+ */
+export async function empreinte(motDePasse, selBase64, iterations = ITERATIONS_PBKDF2) {
+  const cle = await crypto.subtle.importKey('raw', new TextEncoder().encode(motDePasse), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: depuisBase64(selBase64), iterations }, cle, 256);
+  return versBase64(bits);
 }
 
-/** Déconnexion : on oublie l'utilisateur */
-export function deconnecter() {
+/** Prépare l'objet "mdp" à enregistrer pour un nouveau mot de passe */
+export async function preparerMotDePasse(motDePasse) {
+  const sel = versBase64(crypto.getRandomValues(new Uint8Array(16)));
+  return { algo: 'PBKDF2-SHA256', iterations: ITERATIONS_PBKDF2, sel, hash: await empreinte(motDePasse, sel) };
+}
+
+/** Comparaison en temps constant (évite de deviner l'empreinte caractère par caractère) */
+function egal(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * Vérifie qu'un nouveau mot de passe est assez solide.
+ * Renvoie un message d'erreur, ou '' si tout va bien.
+ */
+export function verifierSolidite(mdp) {
+  if (mdp.length < LONGUEUR_MIN_MDP) return `Au moins ${LONGUEUR_MIN_MDP} caractères.`;
+  if (!/[a-z]/.test(mdp) || !/[A-Z]/.test(mdp)) return 'Mélangez minuscules et majuscules.';
+  if (!/[0-9]/.test(mdp)) return 'Ajoutez au moins un chiffre.';
+  if (!/[^A-Za-z0-9]/.test(mdp)) return 'Ajoutez au moins un symbole (@, #, !, ...).';
+  return '';
+}
+
+/** Génère un mot de passe temporaire fort (création de compte, réinitialisation) */
+export function motDePasseTemporaire(longueur = 12) {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789@#%+=!?';
+  const hasard = crypto.getRandomValues(new Uint32Array(longueur));
+  let mdp = '';
+  for (const n of hasard) mdp += alphabet[n % alphabet.length];
+  // On s'assure que les règles de solidité sont respectées
+  return verifierSolidite(mdp) ? motDePasseTemporaire(longueur) : mdp;
+}
+
+/* ------------------------------------------------------------------ */
+/* Connexion / déconnexion                                             */
+/* ------------------------------------------------------------------ */
+
+/** Trace une tentative de connexion dans l'historique (utile pour la sécurité) */
+async function tracerConnexion(u, reussite, identifiant) {
+  await db.ecrire('journal', {
+    id: nouvelId('jou'),
+    date: new Date().toISOString(),
+    utilisateurId: u?.id || 'inconnu',
+    utilisateurNom: u?.nom || `Identifiant « ${identifiant} »`,
+    action: reussite ? 'connexion' : 'echec_connexion',
+    collection: 'utilisateurs',
+    docId: u?.id || null,
+    chantierId: null,
+    description: reussite ? 'Connexion réussie' : 'Échec de connexion',
+  });
+}
+
+/**
+ * Connexion avec identifiant + mot de passe.
+ * Renvoie l'utilisateur, ou lance une erreur avec un message clair.
+ * NB : on ne dit pas si c'est l'identifiant OU le mot de passe qui est faux
+ * (pour ne pas aider quelqu'un qui essaie de deviner).
+ */
+export async function connecter(identifiant, motDePasse) {
+  const id = String(identifiant || '').trim().toLowerCase();
+  const comptes = await db.toutLire('utilisateurs');
+  const u = comptes.find((c) => c.identifiant === id);
+  const messageGenerique = 'Identifiant ou mot de passe incorrect.';
+
+  if (!u || !u.mdp) {
+    await tracerConnexion(null, false, id);
+    throw new Error(messageGenerique);
+  }
+  if (u.actif === false) throw new Error('Ce compte est désactivé. Contactez la direction.');
+  if (u.bloqueJusqua && Date.now() < u.bloqueJusqua) {
+    const minutes = Math.ceil((u.bloqueJusqua - Date.now()) / 60000);
+    throw new Error(`Trop d'essais. Compte bloqué encore ${minutes} min.`);
+  }
+
+  const calcule = await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations);
+  if (!egal(calcule, u.mdp.hash)) {
+    const echecs = (u.tentativesEchouees || 0) + 1;
+    const bloque = echecs >= MAX_ECHECS;
+    await db.ecrire('utilisateurs', {
+      ...u,
+      tentativesEchouees: bloque ? 0 : echecs,
+      bloqueJusqua: bloque ? Date.now() + DUREE_BLOCAGE_MS : null,
+    });
+    await tracerConnexion(u, false, id);
+    throw new Error(bloque
+      ? `Trop d'essais. Compte bloqué ${DUREE_BLOCAGE_MS / 60000} minutes.`
+      : `${messageGenerique} (${MAX_ECHECS - echecs} essai(s) restant(s))`);
+  }
+
+  // Succès : jeton de session aléatoire (empêche de "se connecter" en tapant juste un id)
+  const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
+  utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
+  await db.ecrire('utilisateurs', utilisateur);
+  localStorage.setItem(CLE_SESSION, JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
+  await tracerConnexion(u, true, id);
+  return utilisateur;
+}
+
+/** Déconnexion : on oublie l'utilisateur et on invalide le jeton */
+export async function deconnecter() {
+  if (utilisateur) {
+    const u = await db.lire('utilisateurs', utilisateur.id);
+    if (u) await db.ecrire('utilisateurs', { ...u, jetonSession: null });
+  }
   utilisateur = null;
   localStorage.removeItem(CLE_SESSION);
 }
 
 /**
- * Au démarrage : reprend la session précédente si elle n'a pas expiré.
+ * Au démarrage : reprend la session précédente si elle est valide et récente.
  * (Permet de rouvrir l'application sans réseau sans se reconnecter.)
  */
 export async function restaurerSession() {
   try {
     const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
     if (!session) return null;
-    if (Date.now() - session.derniereActivite > DELAI_INACTIVITE_MS) {
-      deconnecter();
-      return null;
-    }
-    return await connecter(session.id);
+    const u = await db.lire('utilisateurs', session.id);
+    const valide = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '')
+      && Date.now() - session.derniereActivite < DELAI_INACTIVITE_MS;
+    if (!valide) { localStorage.removeItem(CLE_SESSION); return null; }
+    utilisateur = u;
+    return u;
   } catch {
-    deconnecter();
+    localStorage.removeItem(CLE_SESSION);
     return null;
   }
+}
+
+/** Recharge l'utilisateur connecté depuis la base (après modification de son profil) */
+export async function rechargerUtilisateur() {
+  if (utilisateur) utilisateur = await db.lire('utilisateurs', utilisateur.id);
+  return utilisateur;
+}
+
+/**
+ * Change le mot de passe de l'utilisateur connecté.
+ * Exige l'ancien mot de passe (sauf changement forcé juste après une connexion).
+ */
+export async function changerMotDePasse(ancien, nouveau, { force = false } = {}) {
+  const u = await db.lire('utilisateurs', utilisateur.id);
+  // Le changement "forcé" (sans l'ancien mot de passe) n'est permis QUE si le
+  // mot de passe actuel est temporaire (doitChangerMdp)
+  if (!force || !u.doitChangerMdp) {
+    const calcule = await empreinte(ancien, u.mdp.sel, u.mdp.iterations);
+    if (!egal(calcule, u.mdp.hash)) throw new Error('Mot de passe actuel incorrect.');
+  }
+  const probleme = verifierSolidite(nouveau);
+  if (probleme) throw new Error(probleme);
+  utilisateur = { ...u, mdp: await preparerMotDePasse(nouveau), doitChangerMdp: false, mdpModifieLe: new Date().toISOString() };
+  await db.ecrire('utilisateurs', utilisateur);
 }
 
 /**
@@ -143,15 +327,16 @@ export async function restaurerSession() {
 export function surveillerInactivite(surExpiration) {
   const noterActivite = () => {
     if (!utilisateur) return;
-    localStorage.setItem(CLE_SESSION, JSON.stringify({ id: utilisateur.id, derniereActivite: Date.now() }));
+    const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
+    if (session) localStorage.setItem(CLE_SESSION, JSON.stringify({ ...session, derniereActivite: Date.now() }));
   };
   ['click', 'keydown', 'touchstart'].forEach((evt) => document.addEventListener(evt, noterActivite, { passive: true }));
 
   // Vérification toutes les minutes
-  setInterval(() => {
+  setInterval(async () => {
     const session = JSON.parse(localStorage.getItem(CLE_SESSION) || 'null');
     if (utilisateur && session && Date.now() - session.derniereActivite > DELAI_INACTIVITE_MS) {
-      deconnecter();
+      await deconnecter();
       surExpiration();
     }
   }, 60 * 1000);
