@@ -34,9 +34,10 @@ export function obtenir(collection, id) {
  *   collection  : nom de la collection (ex. 'depenses')
  *   doc         : l'objet à enregistrer (s'il n'a pas d'id, on en crée un)
  *   description : phrase lisible pour l'historique (ex. "Dépense ajoutée : ciment")
+ *   options.tracer : false pour ne pas écrire dans l'historique (messages de la messagerie)
  * Renvoie le document enregistré.
  */
-export async function enregistrer(collection, doc, description = '') {
+export async function enregistrer(collection, doc, description = '', { tracer: avecTrace = true } = {}) {
   const u = utilisateurCourant();
   const maintenant = new Date().toISOString();
   // Nouveau document s'il n'a pas d'id, ou si l'id fourni n'existe pas encore en base
@@ -52,7 +53,8 @@ export async function enregistrer(collection, doc, description = '') {
   };
 
   await db.ecrire(collection, aEnregistrer);
-  await tracer(estNouveau ? 'creation' : 'modification', collection, aEnregistrer.id, description, aEnregistrer.chantierId);
+  // Les messages de la messagerie ne sont pas tracés un par un (l'historique resterait lisible)
+  if (avecTrace) await tracer(estNouveau ? 'creation' : 'modification', collection, aEnregistrer.id, description, aEnregistrer.chantierId);
   await ajouterAFileSync(collection, aEnregistrer.id, 'ecriture');
   return aEnregistrer;
 }

@@ -16,6 +16,8 @@ Chaque collection correspond à une future collection Firestore. Tous les docume
 | `demandesAchat` | `numero`, `chantierId`, `articleId`, `ligneBudgetId`, `quantite`, `prixUnitaireEstime`, `statut`, `validePar`, `fournisseur`, `numeroBC`, `quantiteRecue`, `prixUnitaireReel`, `numeroBL` | membres | statut : `en_attente` → `validee`/`refusee` → `commandee` → `livree` |
 | `rapports` | `chantierId`, `date`, `meteo`, `effectif`, `travaux`, `incidents`, `securite{epi, balisage, accident, observations}`, `photos[]`, `position{lat,lng,precision}`, `auteurId` | membres | non modifiable une fois envoyé (valeur de preuve) |
 | `signalements` | `chantierId`, `type` (`materiel`/`besoin`/`securite`/`autre`), `urgence`, `titre`, `description`, `photos[]`, `statut` (`ouvert`/`traite`), `reponse`, `traitePar`, `auteurId` | membres | remontés par les équipes |
+| `conversations` | `type` (`directe`/`groupe`), `participants[]`, `ouvertePar`, `nom`, `sousTitre`, `chantierId`, `dernierMessageLe` | participants | groupes `grp_<chantier>` et `grp_direction` créés automatiquement |
+| `messages` | `conversationId`, `auteurId`, `texte`, `pieces[{nom, type, taille, genre (image/document/audio), blob, duree}]`, `envoyeLe`, `luPar[]` | participants | pas de trace dans l'historique (confidentialité, lisibilité) ; un message n'est jamais modifié, seul `luPar` change |
 | `journal` | `date`, `utilisateurId`, `utilisateurNom`, `action` (`creation`, `modification`, `suppression`, `connexion`, `echec_connexion`), `collection`, `docId`, `chantierId`, `description` | DG, DAF, comptable, maintenance | ajout seulement, jamais de modification |
 | `fileSync` | `collection`, `docId`, `operation`, `envoye`, `envoyeLe` | (local) | file d'attente du téléphone, pas une collection serveur |
 
@@ -42,3 +44,18 @@ Chaque collection correspond à une future collection Firestore. Tous les docume
 
 Lignes de budget ≥ 80 % ou ≥ 100 % · dérapage (budget > avancement + 10 pts) · stock bas · pas de rapport depuis 2 jours ·
 achats à valider · achats validés non commandés depuis 3 jours · accident ou équipements de protection non portés sur 7 jours.
+
+## Règles de la messagerie (`js/messagerie-regles.js`)
+
+| Niveau | Rôles |
+|---|---|
+| 1 | Directeur général |
+| 2 | DAF, Directeur technique, Secrétaire de direction |
+| 3 | Directeur des travaux, Comptable, Achats, QHSE, Matériel |
+| 4 | Conducteur de travaux |
+| 5 | Chef de chantier, Magasinier |
+| 6 | Équipes de chantier |
+| — | Maintenance (support : joignable par tous) |
+
+On écrit à son niveau et en dessous ; on remonte de 2 niveaux maximum ; le secrétariat est joignable par tous sauf les équipes ;
+entre niveaux 4 à 6, seulement avec les collègues de ses chantiers ; on peut toujours répondre à une conversation ouverte par l'autre.

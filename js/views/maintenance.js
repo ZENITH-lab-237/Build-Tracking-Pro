@@ -32,7 +32,7 @@ import { formulaire } from '../ui.js';
 const NOMS = {
   parametres: 'Paramètres', utilisateurs: 'Comptes', chantiers: 'Chantiers', marges: 'Marges', lignesBudget: 'Lignes de budget',
   depenses: 'Dépenses', articles: 'Articles', mouvementsStock: 'Mouvements de stock', demandesAchat: 'Demandes d\'achat',
-  rapports: 'Rapports', signalements: 'Signalements', journal: 'Historique', fileSync: 'File de synchronisation',
+  rapports: 'Rapports', conversations: 'Conversations', messages: 'Messages', signalements: 'Signalements', journal: 'Historique', fileSync: 'File de synchronisation',
 };
 
 const ko = (octets) => {
@@ -186,7 +186,7 @@ export async function afficher(conteneur) {
           ${persistant ? '' : `<button class="btn btn-fantome" id="btn-persistant" type="button">${icone('bouclier', 18)}Protéger le stockage de cet appareil</button>`}
           <button class="btn btn-fantome" id="btn-cache" type="button">${icone('synchro', 18)}Vider le cache et recharger</button>
           ${code === 'DEMO' ? `<button class="btn btn-danger-doux" id="btn-reset" type="button">${icone('supprimer', 18)}Réinitialiser les données de démo</button>` : ''}
-          <p class="aide">La sauvegarde contient TOUTES les données, y compris les empreintes des mots de passe : conservez-la en lieu sûr.</p>
+          <p class="aide">La sauvegarde contient toutes les données, y compris les empreintes des mots de passe : conservez-la en lieu sûr. Les fichiers joints de la messagerie (vocaux, documents) n'y sont pas inclus.</p>
         </div>
       </section>
     </div>

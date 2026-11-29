@@ -684,3 +684,108 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* =====================================================================
+   MESSAGERIE
+   - Téléphone : la liste OU la conversation (classe .avec-fil).
+   - Ordinateur : la liste à gauche, la conversation à droite.
+   - Le fond de la conversation porte le sigle de l'entreprise (--fond-entreprise,
+     image générée dans js/views/messagerie.js).
+   ===================================================================== */
+.messagerie {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  height: calc(100vh - 150px); height: calc(100dvh - 150px - env(safe-area-inset-bottom));
+  min-height: 420px; border: 1px solid var(--filet); border-radius: var(--rayon); overflow: hidden; background: var(--surface);
+}
+.contenu > .messagerie { margin-top: 0; }
+@media (min-width: 960px) {
+  .messagerie { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); height: calc(100dvh - 130px); }
+}
+@media (max-width: 959px) {
+  .messagerie.avec-fil .conv-panneau { display: none; }
+  .messagerie:not(.avec-fil) .fil { display: none; }
+}
+@media (min-width: 960px) { .fil-retour { display: none !important; } }
+
+/* Liste des conversations */
+.conv-panneau { display: flex; flex-direction: column; border-right: 1px solid var(--filet); min-height: 0; }
+.conv-outils { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--filet); }
+.conv-outils .recherche { flex: 1; min-height: 42px; }
+.btn-icone-texte { padding: 0 14px; min-height: 42px; }
+@media (max-width: 400px) { .btn-icone-texte span { display: none; } }
+.conv-liste { list-style: none; margin: 0; padding: 4px; overflow-y: auto; flex: 1; }
+.conv { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 12px; color: var(--texte); text-decoration: none; }
+.conv:hover { background: var(--surface-2); }
+.conv.actif { background: var(--accent-doux); }
+.conv-texte { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.conv-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.conv-ligne strong { font-size: .93rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-ligne small { color: var(--texte-doux); font-size: .74rem; flex: none; }
+.conv-apercu { color: var(--texte-doux); font-size: .84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge-nonlus, .pastille-menu {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; flex: none;
+  border-radius: 999px; background: var(--accent); color: var(--accent-texte); font-size: .72rem; font-weight: 750;
+}
+.pastille-menu { margin-left: auto; }
+.nav-bas a .pastille-menu { position: absolute; top: 6px; left: calc(50% + 6px); margin: 0; min-width: 18px; height: 18px; font-size: .66rem; }
+.avatar-groupe { background: var(--encre); color: #fff; border-radius: 12px; }
+.avatar-petit { width: 28px; height: 28px; font-size: .68rem; align-self: flex-end; }
+
+/* Conversation */
+.fil { display: flex; flex-direction: column; min-height: 0; background-color: var(--fond); background-image: var(--fond-entreprise); background-size: 280px 170px; }
+.fil-entete { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--filet); }
+.fil-messages { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 6px; }
+.fil-accueil, .fil-vide { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--texte-doux); padding: 24px; }
+.fil-accueil strong { color: var(--texte); font-size: 1.15rem; }
+.fil-jour { display: flex; justify-content: center; margin: 10px 0 4px; }
+.fil-jour span { background: var(--surface); border: 1px solid var(--filet); color: var(--texte-doux); font-size: .74rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.bulle-ligne { display: flex; gap: 8px; max-width: min(82%, 560px); }
+.bulle-ligne.mien { margin-left: auto; flex-direction: row-reverse; }
+.bulle {
+  background: var(--surface); border: 1px solid var(--filet); border-radius: 16px 16px 16px 4px;
+  padding: 8px 12px 6px; box-shadow: var(--ombre); display: flex; flex-direction: column; gap: 6px; min-width: 80px;
+}
+.mien .bulle { background: var(--accent); color: var(--accent-texte); border-color: transparent; border-radius: 16px 16px 4px 16px; }
+.bulle-auteur { font-size: .74rem; font-weight: 700; color: var(--accent); }
+.bulle-texte { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .95rem; line-height: 1.4; }
+.bulle-meta { align-self: flex-end; font-size: .68rem; opacity: .75; }
+.piece-image { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 10px; overflow: hidden; }
+.piece-image img { display: block; max-width: 100%; width: 260px; max-height: 300px; object-fit: cover; }
+.piece-audio { display: flex; align-items: center; gap: 8px; }
+.piece-audio audio { height: 38px; max-width: 230px; }
+.piece-audio small { font-variant-numeric: tabular-nums; }
+.piece-doc { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: rgba(0,0,0,.05); color: inherit; text-decoration: none; min-width: 220px; }
+.mien .piece-doc { background: rgba(255,255,255,.16); }
+.mien .piece-doc .element-icone { background: rgba(255,255,255,.2); color: inherit; }
+.piece-doc small { opacity: .8; font-size: .76rem; }
+.piece-indisponible { font-size: .8rem; font-style: italic; opacity: .8; }
+
+/* Saisie */
+.fil-pieces { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; background: var(--surface); border-top: 1px solid var(--filet); }
+.puce-piece { display: inline-flex; align-items: center; gap: 6px; padding: 2px 2px 2px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--filet); font-size: .82rem; max-width: 100%; }
+.puce-piece span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.puce-piece .btn-icone { width: 30px; height: 30px; }
+.compositeur, .enregistrement { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--filet); }
+.fil-pieces:not([hidden]) + .compositeur { border-top: 0; }
+.compositeur label.btn-icone { cursor: pointer; }
+.compositeur textarea {
+  flex: 1; resize: none; min-height: 44px; max-height: 140px; padding: 11px 14px; border-radius: 22px;
+  border: 1px solid var(--filet-fort); background: var(--surface-2); color: var(--texte); font: 400 16px/1.35 var(--police);
+}
+.compositeur textarea:focus { outline: none; border-color: var(--accent); }
+.btn-rond { display: inline-grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 50%; border: 0; cursor: pointer; background: var(--accent); color: var(--accent-texte); }
+.btn-micro { background: var(--encre); color: #fff; }
+.enregistrement { align-items: center; }
+.enregistrement .meta { flex: 1; }
+.point-rouge { width: 12px; height: 12px; border-radius: 50%; background: var(--critique-jauge); animation: clignote 1s infinite; }
+@keyframes clignote { 50% { opacity: .25; } }
+.fil-interdit { display: flex; align-items: center; gap: 8px; justify-content: center; padding: 14px; background: var(--surface); border-top: 1px solid var(--filet); color: var(--texte-doux); font-size: .88rem; }
+
+/* Choix du destinataire */
+.liste-destinataires { display: flex; flex-direction: column; gap: 2px; max-height: 50dvh; overflow-y: auto; }
+.liste-destinataires .champ-titre { margin: 10px 0 4px; color: var(--texte-doux); font-size: .78rem; }
+.destinataire { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: 12px; background: none; color: var(--texte); text-align: left; cursor: pointer; font: inherit; }
+.destinataire:hover, .destinataire:focus-visible { background: var(--surface-2); }
+.non-joignables { font-size: .86rem; color: var(--texte-doux); border-top: 1px solid var(--filet); padding-top: 10px; }
+.non-joignables summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.non-joignables ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }

@@ -33,6 +33,8 @@ import * as vueStocks from './views/stocks.js';
 import * as vueRapports from './views/rapports.js';
 import * as vueRapport from './views/rapport.js';
 import * as vueSignalements from './views/signalements.js';
+import * as vueMessagerie from './views/messagerie.js';
+import { nombreNonLus, surNouveauMessage } from './messagerie.js';
 import * as vueHistorique from './views/historique.js';
 import * as vueComptes from './views/comptes.js';
 import * as vueEntreprise from './views/entreprise.js';
@@ -56,6 +58,8 @@ const ROUTES = [
   { motif: 'rapports', vue: vueRapports, titre: 'Rapports journaliers' },
   { motif: 'rapport/:id', vue: vueRapport, titre: 'Rapport journalier' }, // ":id" = "nouveau" pour créer
   { motif: 'signalements', vue: vueSignalements, titre: 'Signalements' },
+  { motif: 'messagerie', vue: vueMessagerie, titre: 'Messagerie' },
+  { motif: 'messagerie/:id', vue: vueMessagerie, titre: 'Messagerie' },
   { motif: 'historique', vue: vueHistorique, titre: 'Historique', droit: 'voirHistorique' },
   { motif: 'comptes', vue: vueComptes, titre: 'Comptes utilisateurs', droit: 'gererComptes' },
   { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
@@ -74,6 +78,7 @@ const MENU = [
   { chemin: 'achats', icone: 'achats', texte: 'Achats', court: 'Achats', visible: (u) => auth.peut('voirAchatsStocks', u) },
   { chemin: 'stocks', icone: 'stock', texte: 'Stock', court: 'Stock', visible: (u) => auth.peut('voirAchatsStocks', u) },
   { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => u.role !== 'developpeur' },
+  { chemin: 'messagerie', icone: 'message', texte: 'Messagerie', court: 'Messages', visible: () => true },
   { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => u.role !== 'developpeur' },
   { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
   { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
@@ -95,12 +100,12 @@ export function appliquerTheme(theme = localStorage.getItem('btp_theme') || 'aut
 
 /** Sur téléphone : les 4 entrées les plus utiles par rôle (+ "Plus" qui donne accès au reste) */
 const PRIORITES_MOBILE = {
-  terrain: ['accueil', 'rapports', 'signalements', 'stocks'],
-  logistique: ['accueil', 'stocks', 'achats', 'chantiers'],
-  direction: ['tableau-de-bord', 'chantiers', 'achats', 'rapports'],
-  secretariat: ['accueil', 'chantiers', 'achats', 'rapports'],
-  equipe: ['accueil', 'signalements', 'rapports'],
-  technique: ['maintenance', 'comptes', 'entreprise', 'historique'],
+  terrain: ['accueil', 'rapports', 'messagerie', 'stocks'],
+  logistique: ['accueil', 'stocks', 'achats', 'messagerie'],
+  direction: ['tableau-de-bord', 'chantiers', 'achats', 'messagerie'],
+  secretariat: ['accueil', 'chantiers', 'messagerie', 'rapports'],
+  equipe: ['accueil', 'messagerie', 'signalements', 'rapports'],
+  technique: ['maintenance', 'messagerie', 'comptes', 'entreprise'],
 };
 const GROUPE_MOBILE = {
   dg: 'direction', daf: 'direction', comptable: 'direction', directeur_technique: 'direction', directeur_travaux: 'direction',
@@ -182,6 +187,16 @@ function dessinerNavigation(chemin) {
 
   // --- Logo dans la barre du haut (téléphone) ---
   marque.innerHTML = logoHtml(30);
+  majPastilleMessagerie();
+}
+
+/** Pastille du nombre de messages non lus sur l'entrée "Messagerie" des menus */
+export async function majPastilleMessagerie() {
+  const n = await nombreNonLus(auth.utilisateurCourant()).catch(() => 0);
+  document.querySelectorAll('a[href="#/messagerie"]').forEach((a) => {
+    a.querySelector('.pastille-menu')?.remove();
+    if (n) a.insertAdjacentHTML('beforeend', `<span class="pastille-menu" aria-label="${n} message(s) non lu(s)">${n > 99 ? '99+' : n}</span>`);
+  });
 }
 
 /**
@@ -335,6 +350,9 @@ async function demarrer() {
   });
 
   window.addEventListener('hashchange', router);
+  // Messages lus ou reçus : la pastille du menu se met à jour
+  surNouveauMessage(() => majPastilleMessagerie(), 'menu');
+  window.addEventListener('btp:donnees-modifiees', () => majPastilleMessagerie());
   await router();
   // Démarrage réussi : on retire l'écran de secours (voir index.html)
   window.__btpDemarre = true;

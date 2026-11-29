@@ -22,7 +22,7 @@ const ACTIONS = {
 };
 const NOMS = {
   chantiers: 'Chantier', marges: 'Marge', lignesBudget: 'Budget', depenses: 'Dépense', articles: 'Article', parametres: 'Entreprise',
-  mouvementsStock: 'Stock', demandesAchat: 'Achat', rapports: 'Rapport', utilisateurs: 'Compte', signalements: 'Signalement',
+  mouvementsStock: 'Stock', demandesAchat: 'Achat', rapports: 'Rapport', conversations: 'Conversation', messages: 'Message', utilisateurs: 'Compte', signalements: 'Signalement',
 };
 
 export async function afficher(conteneur, { query }) {
