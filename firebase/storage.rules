@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Build Tracking Pro — Règles Cloud Storage (photos des rapports) — BROUILLON
+// Chemin prévu : rapports/{chantierId}/{rapportId}/{nomPhoto}.jpg
+// À tester avec l'émulateur et à faire relire avant toute vraie donnée.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function moi() {
+      return firestore.get(/databases/(default)/documents/utilisateurs/$(request.auth.uid)).data;
+    }
+    function membre(chantierId) {
+      return request.auth != null
+        && (moi().role in ['direction', 'comptable'] || chantierId in moi().chantiers);
+    }
+
+    match /rapports/{chantierId}/{rapportId}/{photo} {
+      allow read: if membre(chantierId);
+      // Seulement des images, de moins de 2 Mo, et jamais de remplacement
+      allow create: if membre(chantierId)
+                    && request.resource.contentType.matches('image/.*')
+                    && request.resource.size < 2 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

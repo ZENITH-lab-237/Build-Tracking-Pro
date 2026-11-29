@@ -1,0 +1,10 @@
+{
+  "name": "build-tracking-pro",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prototype PWA de gestion de chantiers BTP (anciennement AGENTA BTP)",
+  "scripts": {
+    "start": "npx --yes http-server -c-1 -p 8000 .",
+    "verifier": "node --check js/*.js js/views/*.js sw.js"
+  }
+}

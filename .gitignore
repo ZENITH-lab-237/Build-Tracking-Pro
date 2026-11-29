@@ -1,0 +1,15 @@
+# Dépendances et fichiers générés
+node_modules/
+dist/
+.firebase/
+*.log
+
+# NE JAMAIS publier de clés secrètes ni de fichiers de service
+.env
+.env.*
+*-service-account*.json
+serviceAccountKey.json
+
+# Fichiers système
+.DS_Store
+Thumbs.db
