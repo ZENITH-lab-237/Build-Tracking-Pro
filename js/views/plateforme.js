@@ -28,6 +28,7 @@ import { rafraichir, etatVide } from '../app.js';
 /** Libellés lisibles des événements du journal de sécurité */
 const LIBELLES_JOURNAL = {
   connexion: 'connexion (double authentification)',
+  nouvel_appareil: '⚠ connexion depuis un NOUVEL appareil',
   creer_entreprise: 'création d\'entreprise',
   lier_filiale: 'lien de filiale',
   suspendre_entreprise: 'entreprise suspendue',

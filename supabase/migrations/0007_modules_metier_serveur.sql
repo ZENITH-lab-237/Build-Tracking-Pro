@@ -278,3 +278,19 @@ returns bigint language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.nombre_documents() from public, anon;
 grant execute on function public.nombre_documents() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Alerte (P1) : connexion d'un concepteur depuis un appareil jamais vu -> « nouvel_appareil »
+-- (appliquée en production sous le nom alerte_nouvel_appareil)
+-- ---------------------------------------------------------------------
+create or replace function public.noter_connexion_concepteur(p_appareil text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare a text := left(coalesce(p_appareil, ''), 200); deja boolean;
+begin
+  if not private.est_concepteur() then raise exception 'Réservé aux concepteurs' using errcode = '42501'; end if;
+  select exists (select 1 from public.journal_securite j where j.user_id = (select auth.uid()) and j.evenement in ('connexion', 'nouvel_appareil') and j.appareil = a) into deja;
+  insert into public.journal_securite (user_id, identifiant, evenement, detail, appareil)
+  select p.user_id, p.identifiant, case when deja then 'connexion' else 'nouvel_appareil' end,
+         case when deja then 'Connexion avec double authentification' else 'Première connexion depuis cet appareil : vérifiez que c''est bien vous' end, a
+  from public.profils p where p.user_id = (select auth.uid());
+end $$;

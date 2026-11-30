@@ -967,3 +967,6 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 @media (prefers-reduced-motion: reduce) {
   .appel-onde, .appel-decrocher, .avatar-appel, .secoue, .qr-mfa { animation: none !important; }
 }
+
+/* Alerte : connexion d'un concepteur depuis un appareil jamais vu (journal de sécurité) */
+.journal-securite .js-nouvel_appareil { border-left-color: var(--attention-jauge); background: var(--attention-fond); }

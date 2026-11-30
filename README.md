@@ -1,14 +1,33 @@
-# Build Tracking Pro — Prototype V1 (version 0.7.1)
+# Build Tracking Pro — Prototype V1 (version 0.9)
 
 *(anciennement **AGENTA BTP**)*
 
 Application de gestion pour les entreprises de BTP au Cameroun. Premier partenaire pilote : SCCP.
 Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer les fichiers Excel, les cahiers et les messages WhatsApp.
 
-> ⚠️ **Prototype de démonstration.** Les personnes et les données sont **fictives** et restent sur l'appareil.
-> Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `docs/SECURITE.md`).
+> ⚠️ **Prototype.** L'entreprise DEMO est fictive (serveur de démonstration séparé). Avant les vraies données
+> d'un client : faire les actions restantes de `docs/SECURITE.md` (offre Supabase Pro, dépôt privé, juriste, test d'intrusion).
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
+
+## Nouveautés des versions 0.8 et 0.9 : corrections de l'audit de sécurité
+
+- **Tous les modules sur le serveur** (chantiers, budget, dépenses, achats, stocks, rapports, signalements) :
+  chaque téléphone ne reçoit que ce que son rôle peut voir ; les droits et les règles métier (seuils de
+  validation, circuit des achats) sont vérifiés par le serveur ; synchronisation en temps réel, file hors
+  ligne, conflits détectés. Le DG copie les données de son téléphone à la première connexion.
+- **Plus de compte « maintenance » au mot de passe partagé** : un concepteur n'entre dans une entreprise que
+  par un **accès support** demandé avec un motif et **accordé par le DG** (durée limitée, journalisé).
+- **Journal d'audit du serveur** non modifiable (« Historique » pour le DG et la DAF).
+- **Double authentification au choix** dans « Mon compte » (exigée par le serveur une fois activée) ;
+  obligatoire pour les concepteurs et la maintenance.
+- **Téléphone** : données chiffrées (AES-GCM), effacées à la déconnexion ou si le compte est désactivé,
+  inutilisables après 72 h sans serveur ; mots de passe locaux à 600 000 itérations.
+- **Deux serveurs** : production (vraies entreprises, concepteurs) et démonstration (DEMO).
+- Contrôles serveur : pièces jointes, mot de passe temporaire, essais du code entreprise, relais d'appel,
+  canal de présence privé ; politique de sécurité du contenu (CSP) ; tests automatiques (`tests/`).
+- Documents : `docs/SECURITE.md`, plan d'incident, charte, registre des traitements, modèle de politique
+  de confidentialité.
 
 ## Nouveautés de la version 0.7 : sécurité des concepteurs et appels vocaux
 
@@ -143,7 +162,11 @@ js/
   messagerie-regles.js  Qui peut écrire à qui (hiérarchie)
   messagerie-serveur.js Messagerie via le serveur (temps réel, fichiers, file hors ligne)
   appels.js             Appels vocaux (WebRTC) : sonnerie, écran d'appel, signalisation
-  serveur.js            Connexion au serveur Supabase (comptes, code entreprise, double authentification)
+  serveur.js            Connexion aux serveurs Supabase (production / démonstration), double authentification
+  sync.js               Synchronisation des modules avec le serveur (file hors ligne, temps réel, conflits)
+  chiffrement.js        Chiffrement des données gardées sur le téléphone
+  support.js            Accès support des concepteurs, journal d'audit, conservation des messages
+  secours.js            Écran de secours si l'application ne démarre pas
   vendor/supabase.js    Bibliothèque Supabase (licence MIT), livrée avec l'application
   auth.js               Rôles, droits, connexion, mots de passe, session
   comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
@@ -173,9 +196,8 @@ Aucune bibliothèque externe, aucune étape de compilation. Le code est comment�
 2. Ajouter tout nouveau fichier à la liste `FICHIERS` de `sw.js`.
 3. Pousser sur `main` : GitHub Pages publie en 1 à 2 minutes. Les téléphones affichent alors « Une nouvelle version est disponible ».
 
-## Limites connues (volontaires pour un prototype)
+## Limites connues
 
-- La connexion et les droits sont vérifiés **dans le navigateur** : une personne experte peut les contourner sur son propre appareil. La vraie protection viendra de **Firebase Authentication** et des **règles Firestore** (voir `docs/ARCHITECTURE.md`).
-- La synchronisation est **simulée** : chaque appareil a ses propres données.
-- Chantiers, budget, achats, stocks et rapports sont encore enregistrés sur chaque appareil (prochaine étape : les passer sur le serveur).
+- Voir `docs/SECURITE.md` (section « Limites connues ») et les actions restantes (offre Supabase Pro, dépôt privé...).
+- Les photos des rapports sont stockées dans les documents du serveur (prochaine étape : stockage de fichiers dédié).
 - Paie, pointage, CNPS, Mobile Money, engins, sous-traitants et situations de travaux sont prévus pour la **V2 et la V3**.

@@ -19,12 +19,24 @@
  * serveur "gerer-comptes" (supabase/functions/gerer-comptes).
  */
 
-export const SERVEUR = {
-  url: 'https://trecjiqogwlsbirccqan.supabase.co',
-  cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi',
-};
+import { codeCourant } from './plateforme.js';
 
-let client = null;
+/**
+ * DEUX serveurs séparés (audit A5 : ne jamais mélanger essais et vraies données) :
+ *   - PRODUCTION : les entreprises clientes et l'espace concepteurs (vraies données) ;
+ *   - DÉMONSTRATION : l'entreprise fictive DEMO (comptes du PDF de démonstration, essais, formations).
+ * Le choix se fait par le code entreprise. Chaque serveur a sa propre session sur le téléphone.
+ */
+export const PROJETS = {
+  production: { url: 'https://trecjiqogwlsbirccqan.supabase.co', cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi', session: 'btp-serveur-session' },
+  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo' },
+};
+/** Serveur d'une entreprise (DEMO -> démonstration, toutes les autres -> production) */
+export const projetPour = (code) => (code === 'DEMO' ? PROJETS.demonstration : PROJETS.production);
+/** Adresse du serveur de l'entreprise ouverte */
+export const urlServeur = () => projetPour(codeCourant()).url;
+
+const clients = new Map(); // un client Supabase par serveur
 let connecte = false;      // vrai quand une session serveur valide est ouverte
 let profil = null;         // profil serveur de la personne connectée
 let niveauAuth = 'aal1';   // "aal1" = mot de passe seul ; "aal2" = mot de passe + code à 6 chiffres
@@ -56,14 +68,18 @@ async function lireNiveau() {
   return niveauAuth;
 }
 
-/** Le client Supabase (bibliothèque chargée par index.html : js/vendor/supabase.js) */
-export function sb() {
-  if (!client && window.supabase?.createClient) {
-    client = window.supabase.createClient(SERVEUR.url, SERVEUR.cle, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'btp-serveur-session' },
-    });
+/**
+ * Le client Supabase du serveur de l'entreprise (bibliothèque chargée par index.html : js/vendor/supabase.js).
+ *   code : entreprise concernée (par défaut : celle qui est ouverte)
+ */
+export function sb(code = codeCourant()) {
+  const p = projetPour(code);
+  if (!clients.has(p.url) && window.supabase?.createClient) {
+    clients.set(p.url, window.supabase.createClient(p.url, p.cle, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: p.session },
+    }));
   }
-  return client;
+  return clients.get(p.url) || null;
 }
 
 /** Adresse e-mail technique d'un compte (les employés ne la voient jamais) */
@@ -162,9 +178,9 @@ export async function changerMotDePasse(nouveau) {
  * Le serveur limite les essais (20 par adresse et par 10 minutes) : il renvoie alors { erreur }.
  */
 export async function entrepriseExiste(code) {
-  if (!sb() || !navigator.onLine) return null;
+  if (!sb(code) || !navigator.onLine) return null;
   try {
-    const { data, error } = await avecDelai(sb().rpc('entreprise_existe', { p_code: code }));
+    const { data, error } = await avecDelai(sb(code).rpc('entreprise_existe', { p_code: code }));
     if (error?.code === 'P0001') return { erreur: error.message };
     if (error) return null;
     return data?.[0] || false;

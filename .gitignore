@@ -16,3 +16,7 @@ Thumbs.db
 
 # Identifiants et mots de passe des comptes (NE JAMAIS PUBLIER)
 prive/
+
+# Captures des tests automatiques
+tests/captures/
+sauvegarde-*.sql.gpg

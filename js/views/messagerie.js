@@ -28,7 +28,7 @@ import { icone } from '../icones.js';
 import { formulaire, information } from '../ui.js';
 import { esc, toast, initiales, dateFr, aujourdhui, $$ } from '../utils.js';
 import { allerA, etatVide } from '../app.js';
-import { SERVEUR } from '../serveur.js';
+import { urlServeur } from '../serveur.js';
 
 /* ------------------------------------------------------------------ */
 /* Outils d'affichage                                                  */
@@ -57,7 +57,7 @@ function fondEntreprise() {
  */
 let adresses = [];
 function adresse(piece) {
-  if (typeof piece.url === 'string' && piece.url.startsWith(`${SERVEUR.url}/storage/v1/object/sign/`)) return piece.url;
+  if (typeof piece.url === 'string' && piece.url.startsWith(`${urlServeur()}/storage/v1/object/sign/`)) return piece.url;
   if (!(piece.blob instanceof Blob)) return '';
   const type = piece.genre === 'audio' ? (piece.type || 'audio/webm').split(';')[0]
     : (msg.TYPES_AUTORISES[piece.type] ? piece.type : 'application/octet-stream');

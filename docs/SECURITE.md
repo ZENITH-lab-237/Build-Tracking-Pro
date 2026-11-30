@@ -1,0 +1,63 @@
+# Sécurité de Build Tracking Pro (état de la version 0.9)
+
+Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
+de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
+
+## 1. Où sont les données
+
+| Données | Où | Protection |
+|---|---|---|
+| Comptes, messagerie, appels, chantiers, budget, achats, stocks, rapports, signalements, profil de l'entreprise | Serveur Supabase **production** (Paris) | Règles d'accès RLS par entreprise, chantier et rôle ; écriture seulement par des fonctions qui vérifient les droits et les règles métier |
+| Entreprise fictive DEMO (démonstrations, formations, essais) | Serveur Supabase **démonstration** (séparé, Paris) | Mêmes règles ; aucune vraie donnée |
+| Copie de travail hors ligne | Téléphone (IndexedDB) | **Chiffrée** (AES-GCM 256, clé non exportable par entreprise) ; effacée à la déconnexion, si le compte est désactivé ; inutilisable après 72 h sans serveur |
+| Pièces jointes de la messagerie | Stockage privé Supabase | Liens temporaires (1 h), types de fichiers limités, 10 Mo maximum |
+| Voix des appels | Nulle part | Chiffrée de téléphone à téléphone (WebRTC) ; le relais Cloudflare ne peut pas l'écouter |
+
+## 2. Comptes et connexion
+
+- Pas d'inscription libre. Mots de passe : 10 caractères minimum, majuscules, chiffres, symbole.
+- Mot de passe temporaire obligatoirement changé (vérifié par le serveur).
+- Double authentification (code à 6 chiffres) :
+  - **obligatoire** pour les concepteurs et les comptes de maintenance (en ligne uniquement) ;
+  - **au choix** pour tous les autres comptes, dans « Mon compte » ; une fois activée, le serveur l'exige.
+- Concepteurs : déconnexion après 10 minutes d'inactivité, journal de sécurité, alerte « nouvel appareil ».
+- Les concepteurs n'ont **aucun accès** aux entreprises clientes, sauf un **accès support** demandé avec un
+  motif, accordé par le DG de l'entreprise, limité dans le temps (1 à 72 h), retirable, journalisé.
+- Compte désactivé : plus de connexion, données effacées du téléphone à la reconnexion suivante.
+
+## 3. Traçabilité
+
+- **Journal d'audit du serveur** (non modifiable) : comptes, accès support, chaque création / modification /
+  suppression de document avec l'ancienne et la nouvelle valeur. Lisible par le DG et la DAF (écran
+  « Historique ») et par les concepteurs.
+- **Journal de sécurité des concepteurs** : connexions, appareils, actions sensibles.
+- **Diagnostic des appels** (technique, sans contenu).
+
+## 4. Application web
+
+- Politique de sécurité du contenu (CSP) : aucun script écrit dans la page, seuls l'application et les
+  serveurs Supabase sont autorisés. Textes saisis par les utilisateurs toujours « échappés » avant affichage.
+- Fichier `_headers` prêt pour un hébergement avec en-têtes (anti-clickjacking, HSTS...).
+- Contrôles automatiques sur GitHub (`.github/workflows/securite.yml`) et tests de bout en bout (`tests/`).
+
+## 5. Ce qui reste à faire (hors code)
+
+| Action | Qui | Coût |
+|---|---|---|
+| Passer le dépôt GitHub en **privé** et héberger l'application sur **Cloudflare Pages** (avec `_headers`) | Concepteurs | Gratuit (GitHub Pages ne fonctionne pas avec un dépôt privé gratuit) |
+| Offre **Supabase Pro** avant les vraies données (sauvegardes quotidiennes, protection des mots de passe divulgués, durée de session limitée, pas de mise en pause) | Concepteurs | ≈ 25 $/mois |
+| Sauvegarde chiffrée hebdomadaire (`scripts/sauvegarder-base.sh`) + essai de restauration chaque trimestre | Concepteurs | Gratuit |
+| Double authentification sur GitHub, Supabase, Cloudflare et les e-mails des concepteurs | Chaque concepteur | Gratuit |
+| Faire configurer la double authentification par NGEB et KNH | NGEB, KNH | Gratuit |
+| Relais d'appel pour la démonstration : ajouter `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` dans les secrets du projet `build-tracking-pro-test` | Concepteurs | Gratuit |
+| Juriste (loi n° 2024/017, contrats, hébergement en France) et test d'intrusion | Concepteurs | Voir l'audit |
+| Signer la charte (`docs/CHARTE_SECURITE.md`), connaître le plan d'incident (`docs/PLAN_INCIDENT.md`) | Toute l'équipe | Gratuit |
+
+## 6. Limites connues
+
+- Quelqu'un qui utilise un téléphone **déverrouillé**, application ouverte, voit ce que le compte voit :
+  d'où le verrouillage du téléphone (charte) et la déconnexion automatique.
+- Sans l'offre Pro, une session volée (par exemple par un logiciel espion sur le téléphone) reste valable
+  tant qu'elle n'est pas déconnectée : la durée maximale de session n'est réglable qu'avec l'offre Pro.
+- Le contrôle du VRAI type des fichiers reçus et l'antivirus ne sont pas encore en place (envoi direct au
+  stockage) : les types sont limités à des formats sûrs, et aucun fichier n'est exécuté par l'application.
