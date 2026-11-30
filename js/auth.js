@@ -40,6 +40,7 @@ export const ROLES = {
   responsable_materiel: { libelle: 'Responsable du matériel', pole: 'Logistique' },
   equipe:               { libelle: 'Équipe de chantier', pole: 'Production' },
   developpeur:          { libelle: 'Maintenance (développeurs)', pole: 'Technique' },
+  concepteur:           { libelle: 'Concepteur de l\'application', pole: 'Concepteurs' },
 };
 
 /**
@@ -54,7 +55,7 @@ const DROITS = {
   voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
   voirMarges:         ['dg', 'daf', 'comptable'],             // marges et montant du marché : sensibles
   voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
-  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur'],
+  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
   exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
   // Chantiers et budget
   creerChantier:      ['dg', 'directeur_technique'],
@@ -76,9 +77,10 @@ const DROITS = {
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
   // Administration et maintenance
-  gererComptes:       ['dg', 'developpeur'],
+  gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
-  maintenance:        ['developpeur'],                          // console technique
+  maintenance:        ['developpeur', 'concepteur'],            // console technique
+  gererPlateforme:    ['concepteur'],                           // créer et relier les entreprises clientes (concepteurs SEULEMENT)
 };
 
 /**

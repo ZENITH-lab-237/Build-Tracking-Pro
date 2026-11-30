@@ -29,23 +29,36 @@ async function chargerProfils(force = false) {
   if (!profils.length) profils = lireCache('profils', []);
   if (!navigator.onLine) return profils;
   if (!force && profils.length && Date.now() - chargesLe < 60_000) return profils;
-  const { data, error } = await sb().from('profils').select('user_id, local_id, identifiant, nom, fonction, role, chantiers, actif');
+  const { data, error } = await sb().from('profils').select('user_id, entreprise_code, local_id, identifiant, nom, fonction, role, chantiers, actif');
   if (!error && data) { profils = data; chargesLe = Date.now(); ecrireCache('profils', data); }
   return profils;
 }
-const versLocal = (uuid) => profils.find((p) => p.user_id === uuid)?.local_id || uuid;
-const versUuid = (localId) => profils.find((p) => p.local_id === localId)?.user_id;
+/**
+ * Identifiant interne d'un profil. Pour une personne d'une AUTRE entreprise du groupe
+ * (discussion « Direction du groupe »), on préfixe par le code entreprise : "MERE:u_dg",
+ * pour ne pas la confondre avec le "u_dg" de sa propre entreprise.
+ */
+const idLocal = (p) => (!p.entreprise_code || p.entreprise_code === codeCourant() ? p.local_id : `${p.entreprise_code}:${p.local_id}`);
+const versLocal = (uuid) => { const p = profils.find((x) => x.user_id === uuid); return p ? idLocal(p) : uuid; };
+const versUuid = (localId) => profils.find((p) => idLocal(p) === localId)?.user_id;
 
 /** Personnes de l'entreprise, au format de l'application (pour la liste des destinataires) */
 export async function utilisateurs() {
   if (!estConnecte() && !profils.length) profils = lireCache('profils', []);
   await chargerProfils().then((p) => ecrireCache('profils', p)).catch(() => {});
-  return profils.map((p) => ({ id: p.local_id, identifiant: p.identifiant, nom: p.nom, fonction: p.fonction, role: p.role, chantiers: p.chantiers || [], actif: p.actif }));
+  return profils.map((p) => {
+    const autre = p.entreprise_code && p.entreprise_code !== codeCourant();
+    return {
+      id: idLocal(p), identifiant: p.identifiant, nom: p.nom, role: p.role, chantiers: p.chantiers || [], actif: p.actif,
+      fonction: autre ? `${p.fonction} · ${p.entreprise_code}` : p.fonction,
+      autreEntreprise: autre, // pas de message direct entre entreprises (seulement dans « Direction du groupe »)
+    };
+  });
 }
 
 /** Conversation du serveur -> format de l'application */
 const convertirConversation = (c) => ({
-  id: c.id, type: c.type, nom: c.nom, sousTitre: c.sous_titre, chantierId: c.chantier_id,
+  id: c.id, type: c.type, entrepriseCode: c.entreprise_code, nom: c.nom, sousTitre: c.sous_titre, chantierId: c.chantier_id,
   participants: (c.participants || []).map(versLocal), ouvertePar: c.ouverte_par ? versLocal(c.ouverte_par) : null,
   dernierMessageLe: c.dernier_message_le,
   serveur: true, // conversation du serveur (l'envoi passe toujours par le serveur)
@@ -133,7 +146,7 @@ export async function obtenirConversation(id) {
 export async function conversationsDe(u) {
   if (!estConnecte()) return [...lireCache('conversations', [])];
   try {
-    const liste = await conversationsDeServeur(u);
+    const liste = await conversationsDeServeur();
     ecrireCache('conversations', liste);
     return liste;
   } catch {
@@ -141,35 +154,28 @@ export async function conversationsDe(u) {
   }
 }
 
-async function conversationsDeServeur(u) {
+async function conversationsDeServeur() {
   await chargerProfils();
-  const moi = versUuid(u.id);
-  const [{ data: convs }, { data: messages }, { data: lectures }] = await Promise.all([
-    sb().from('conversations').select('*'),
-    sb().from('messages').select('id, conversation_id, auteur_id, texte, pieces, envoye_le').order('envoye_le', { ascending: false }).limit(500),
-    sb().from('lectures').select('message_id').eq('user_id', moi),
-  ]);
-  const lus = new Set((lectures || []).map((l) => l.message_id));
+  // Une seule requête : conversations + dernier message + non-lus (fonction serveur mes_conversations)
+  const { data, error } = await sb().rpc('mes_conversations');
+  if (error) throw error;
   const enAttente = await messagesEnAttente();
-  return (convs || []).map((c) => {
-    const siens = (messages || []).filter((m) => m.conversation_id === c.id);
-    const d = siens[0];
+  return (data || []).map((c) => {
     const attente = enAttente.filter((m) => m.conversationId === c.id).pop();
-    const dernier = attente || (d ? { texte: d.texte, pieces: d.pieces, envoyeLe: d.envoye_le, auteurId: versLocal(d.auteur_id) } : null);
-    return {
-      ...convertirConversation(c),
-      dernier,
-      nonLus: siens.filter((m) => m.auteur_id !== moi && !lus.has(m.id)).length,
-    };
-  }).sort((a, b) => (b.dernier?.envoyeLe || '').localeCompare(a.dernier?.envoyeLe || '') || (a.nom || '').localeCompare(b.nom || ''));
+    const dernier = attente || (c.dernier_le ? { texte: c.dernier_texte, pieces: c.dernieres_pieces, envoyeLe: c.dernier_le, auteurId: versLocal(c.dernier_auteur) } : null);
+    return { ...convertirConversation(c), dernier, nonLus: Number(c.non_lus) || 0 };
+  }).sort((x, y) => (y.dernier?.envoyeLe || '').localeCompare(x.dernier?.envoyeLe || '') || (x.nom || '').localeCompare(y.nom || ''));
 }
 
-/** Messages d'une conversation (les plus anciens en premier), pièces jointes téléchargées */
-export async function messagesDe(conversationId) {
+/**
+ * Derniers messages d'une conversation (les plus anciens en premier).
+ *   limite : nombre de messages chargés (on en charge plus avec « Messages précédents »)
+ */
+export async function messagesDe(conversationId, { limite = 60 } = {}) {
   const attente = async () => (await messagesEnAttente()).filter((m) => m.conversationId === conversationId);
   if (!estConnecte()) return [...lireCache(`fil_${conversationId}`, []), ...await attente()];
   try {
-    const liste = await messagesDeServeur(conversationId);
+    const liste = await messagesDeServeur(conversationId, limite);
     ecrireCache(`fil_${conversationId}`, liste.filter((m) => !m.enAttenteServeur).slice(-50));
     return liste;
   } catch {
@@ -177,9 +183,13 @@ export async function messagesDe(conversationId) {
   }
 }
 
-async function messagesDeServeur(conversationId) {
+async function messagesDeServeur(conversationId, limite) {
   await chargerProfils();
-  const { data: messages } = await sb().from('messages').select('*').eq('conversation_id', conversationId).order('envoye_le').limit(300);
+  // Les plus récents d'abord (pour la limite), puis remis dans l'ordre chronologique
+  const { data: recents } = await sb().from('messages').select('*').eq('conversation_id', conversationId)
+    .order('envoye_le', { ascending: false }).limit(limite + 1);
+  const plusAnciens = (recents || []).length > limite; // il reste des messages plus anciens à charger
+  const messages = (recents || []).slice(0, limite).reverse();
   const ids = (messages || []).map((m) => m.id);
   const { data: lectures } = ids.length ? await sb().from('lectures').select('message_id, user_id').in('message_id', ids) : { data: [] };
   // Tous les liens des pièces jointes sont demandés en même temps (et non un par un)
@@ -194,7 +204,9 @@ async function messagesDeServeur(conversationId) {
   }
   // Messages écrits hors ligne, pas encore partis
   const attente = (await messagesEnAttente()).filter((m) => m.conversationId === conversationId);
-  return [...resultat, ...attente];
+  const liste = [...resultat, ...attente];
+  liste.plusAnciens = plusAnciens;
+  return liste;
 }
 
 /* ------------------------------------------------------------------ */
@@ -205,10 +217,10 @@ async function messagesEnAttente() {
   return (await store.lister('messages', (m) => m.enAttenteServeur)).sort((a, b) => a.envoyeLe.localeCompare(b.envoyeLe));
 }
 
-async function envoyerAuServeur(conversationId, texte, pieces, clientId) {
+async function envoyerAuServeur(conversationId, texte, pieces, clientId, entrepriseCode) {
   const deposees = await deposerPieces(conversationId, pieces);
   const { error } = await sb().from('messages').insert({
-    conversation_id: conversationId, entreprise_code: codeCourant(), texte: texte.trim().slice(0, 4000), pieces: deposees, client_id: clientId,
+    conversation_id: conversationId, entreprise_code: entrepriseCode || codeCourant(), texte: texte.trim().slice(0, 4000), pieces: deposees, client_id: clientId,
   });
   // 23505 = déjà reçu (message renvoyé après une coupure) : rien à faire
   if (error && error.code !== '23505') throw new Error(error.code === '42501' ? 'Vous ne pouvez pas écrire dans cette conversation.' : `Envoi impossible (${error.message})`);
@@ -218,7 +230,7 @@ export async function envoyer(conversation, auteur, { texte = '', pieces = [] })
   const clientId = nouvelId('msg');
   if (estConnecte()) {
     try {
-      await envoyerAuServeur(conversation.id, texte, pieces, clientId);
+      await envoyerAuServeur(conversation.id, texte, pieces, clientId, conversation.entrepriseCode);
       return;
     } catch (err) {
       if (navigator.onLine) throw err; // vraie erreur (droits, fichier refusé) : on l'affiche
@@ -226,7 +238,7 @@ export async function envoyer(conversation, auteur, { texte = '', pieces = [] })
   }
   // Pas de réseau : le message est gardé sur l'appareil et partira plus tard
   await store.enregistrer('messages', {
-    id: clientId, conversationId: conversation.id, auteurId: auteur.id, texte: texte.trim(), pieces,
+    id: clientId, conversationId: conversation.id, entrepriseCode: conversation.entrepriseCode, auteurId: auteur.id, texte: texte.trim(), pieces,
     envoyeLe: new Date().toISOString(), luPar: [auteur.id], enAttenteServeur: true,
   }, '', { tracer: false });
 }
@@ -240,7 +252,7 @@ export async function viderFileAttente() {
   try {
     for (const m of await messagesEnAttente()) {
       try {
-        await envoyerAuServeur(m.conversationId, m.texte, m.pieces || [], m.id);
+        await envoyerAuServeur(m.conversationId, m.texte, m.pieces || [], m.id, m.entrepriseCode);
         await store.supprimer('messages', m.id, '', { tracer: false });
         n++;
       } catch { break; } // on réessaiera plus tard, dans l'ordre
@@ -267,23 +279,20 @@ export async function marquerLus(conversationId, u) {
   if (nouveaux.length) await sb().from('lectures').upsert(nouveaux, { onConflict: 'message_id,user_id', ignoreDuplicates: true });
 }
 
-export async function nombreNonLus(u) {
+export async function nombreNonLus() {
   if (!estConnecte()) return lireCache('conversations', []).reduce((t, c) => t + (c.nonLus || 0), 0);
-  await chargerProfils();
-  const moi = versUuid(u.id);
-  if (!moi) return 0;
-  const [{ data: messages }, { data: lectures }] = await Promise.all([
-    sb().from('messages').select('id').neq('auteur_id', moi).limit(1000),
-    sb().from('lectures').select('message_id').eq('user_id', moi).limit(5000),
-  ]);
-  const lus = new Set((lectures || []).map((l) => l.message_id));
-  return (messages || []).filter((m) => !lus.has(m.id)).length;
+  const { data } = await sb().rpc('mes_conversations');
+  return (data || []).reduce((t, c) => t + Number(c.non_lus || 0), 0);
 }
 
 /* ------------------------------------------------------------------ */
 /* Temps réel                                                          */
 /* ------------------------------------------------------------------ */
 let canalTempsReel = null;
+let canalPresence = null;
+const enLigne = new Set();           // identifiants internes des personnes connectées
+const saisies = new Map();           // conversationId -> Map(idLocal -> horodatage)
+let rappelPresence = null;
 
 /** Écoute les nouveaux messages et accusés de lecture (le serveur ne transmet que ceux autorisés) */
 export function ecouter(rappel) {
@@ -294,7 +303,49 @@ export function ecouter(rappel) {
     .subscribe();
 }
 
+/**
+ * Présence et « en train d'écrire » : un canal temps réel par entreprise (rien n'est enregistré
+ * en base). Chacun annonce sa présence ; la saisie est signalée au plus une fois toutes les 2 s.
+ */
+export function rejoindrePresence(moi, rappel) {
+  rappelPresence = rappel;
+  if (canalPresence || !sb()) return;
+  canalPresence = sb().channel(`presence-${codeCourant()}`, { config: { presence: { key: moi.id } } });
+  canalPresence
+    .on('presence', { event: 'sync' }, () => {
+      enLigne.clear();
+      Object.keys(canalPresence.presenceState()).forEach((id) => enLigne.add(id));
+      rappelPresence?.({ presence: true });
+    })
+    .on('broadcast', { event: 'saisie' }, ({ payload }) => {
+      if (!payload?.conversationId || payload.auteurId === moi.id) return;
+      if (!saisies.has(payload.conversationId)) saisies.set(payload.conversationId, new Map());
+      saisies.get(payload.conversationId).set(payload.auteurId, Date.now());
+      rappelPresence?.({ saisie: payload.conversationId });
+    })
+    .subscribe((etat) => { if (etat === 'SUBSCRIBED') canalPresence.track({ depuis: new Date().toISOString() }); });
+}
+
+export const estEnLigne = (idLocal) => enLigne.has(idLocal);
+
+/** Personnes en train d'écrire dans une conversation (signal de moins de 4 s) */
+export function enTrainDEcrire(conversationId) {
+  const m = saisies.get(conversationId);
+  if (!m) return [];
+  return [...m.entries()].filter(([, t]) => Date.now() - t < 4000).map(([id]) => id);
+}
+
+let derniereSaisie = 0;
+export function signalerSaisie(conversationId, moi) {
+  if (!canalPresence || Date.now() - derniereSaisie < 2000) return;
+  derniereSaisie = Date.now();
+  canalPresence.send({ type: 'broadcast', event: 'saisie', payload: { conversationId, auteurId: moi.id } });
+}
+
 export function arreterEcoute() {
   if (canalTempsReel) { sb().removeChannel(canalTempsReel); canalTempsReel = null; }
+  if (canalPresence) { sb().removeChannel(canalPresence); canalPresence = null; }
+  enLigne.clear();
+  saisies.clear();
   profils = [];
 }

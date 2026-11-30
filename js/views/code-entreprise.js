@@ -76,9 +76,14 @@ export function afficher(conteneur, _params, surCodeValide) {
       }
       if (distante) {
         // L'entreprise est recopiée sur l'appareil (nom, sigle) ; les comptes viendront à la connexion
-        entreprise = { code, raisonSociale: distante.raison_sociale, sigle: distante.sigle, actif: true, demo: false, creeLe: new Date().toISOString() };
+        // type "plateforme" = espace des concepteurs (code spécial), sinon entreprise cliente
+        const concepteurs = distante.type === 'plateforme';
+        entreprise = { code, raisonSociale: distante.raison_sociale, sigle: distante.sigle, type: distante.type || 'client', actif: true, demo: false, creeLe: new Date().toISOString() };
         await plateforme.enregistrerEntreprise(entreprise);
-        await initialiserBase(code, { parametres: [{ ...ENTREPRISE_DEFAUT, raisonSociale: distante.raison_sociale, sigle: distante.sigle, slogan: '', logo: '' }] });
+        await initialiserBase(code, { parametres: [{
+          ...ENTREPRISE_DEFAUT, raisonSociale: distante.raison_sociale, sigle: distante.sigle, logo: '',
+          slogan: concepteurs ? 'Espace des concepteurs' : '', couleur: concepteurs ? '#5f3dc4' : ENTREPRISE_DEFAUT.couleur,
+        }] });
       }
     }
 

@@ -14,7 +14,7 @@
  * (Plus tard, l'outil Workbox pourra automatiser cette partie.)
  */
 
-const VERSION = 'btp-v0.5.0'; // garder identique à js/version.js
+const VERSION = 'btp-v0.6.0'; // garder identique à js/version.js
 
 // Liste de tous les fichiers nécessaires pour fonctionner hors ligne
 const FICHIERS = [
@@ -64,6 +64,7 @@ const FICHIERS = [
   './js/views/messagerie.js',
   './js/views/mot-de-passe.js',
   './js/views/parametres.js',
+  './js/views/plateforme.js',
   './js/views/rapport.js',
   './js/views/rapports.js',
   './js/views/signalements.js',

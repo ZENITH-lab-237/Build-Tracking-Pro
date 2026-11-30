@@ -3,6 +3,15 @@
 Projet : `build-tracking-pro` (référence `trecjiqogwlsbirccqan`, région Paris `eu-west-3`, offre gratuite).
 Adresse : https://trecjiqogwlsbirccqan.supabase.co
 
+## Espace concepteurs (version 0.6)
+
+- Entreprise de type `plateforme` (code spécial dans le PDF privé des concepteurs), comptes de rôle `concepteur`.
+- Seuls les concepteurs créent, relient (`parent_code`), suspendent les entreprises clientes et réinitialisent un DG
+  (fonction `gerer-comptes`, actions `creer_entreprise`, `lier_filiale`, `activer_entreprise`, `reinit_dg`).
+- `stats_entreprises()` : console des concepteurs (refusée à tout autre compte).
+- Filiales : discussion « Direction du groupe » (DG, DAF, directeurs techniques de la maison mère et des filiales).
+- Messagerie : `mes_conversations()` (liste en une requête), présence et « en train d'écrire » par Realtime (rien n'est stocké).
+
 ## Ce qui est sur le serveur (version 0.5)
 
 | Élément | Rôle |
@@ -27,7 +36,8 @@ Adresse : https://trecjiqogwlsbirccqan.supabase.co
 
 ## Fichiers
 
-- `migrations/0001_structure.sql` : l'état actuel de la base (tables, fonctions, règles RLS, stockage, temps réel).
+- `migrations/0001_structure.sql` : la base de la version 0.5 (tables, fonctions, règles RLS, stockage, temps réel).
+- `migrations/0002_concepteurs_filiales_messagerie.sql` : ajouts de la version 0.6.
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

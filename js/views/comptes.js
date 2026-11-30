@@ -30,7 +30,11 @@ export async function afficher(conteneur) {
   const comptes = (await store.lister('utilisateurs')).sort((a, b) => a.nom.localeCompare(b.nom));
   // Le Directeur général ne voit pas et ne gère pas le compte privé de maintenance
   const visibles = comptes.filter((u) => estDev || u.role !== 'developpeur');
-  const rolesAttribuables = Object.entries(auth.ROLES).filter(([cle]) => estDev || cle !== 'developpeur');
+  // Espace concepteurs : on n'y crée que des concepteurs. Entreprises clientes : jamais de concepteur.
+  const estConcepteur = moi.role === 'concepteur';
+  const rolesAttribuables = Object.entries(auth.ROLES).filter(([cle]) => (estConcepteur
+    ? cle === 'concepteur'
+    : cle !== 'concepteur' && (estDev || cle !== 'developpeur')));
   const poles = [...new Set(Object.values(auth.ROLES).map((r) => r.pole))];
 
   conteneur.innerHTML = `

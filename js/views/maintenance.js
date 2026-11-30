@@ -25,8 +25,6 @@ import { VERSION_APP, DATE_VERSION } from '../version.js';
 import { esc, dateHeureFr, decalerJours, aujourdhui, toast, pastille, nombre } from '../utils.js';
 import { rafraichir, allerA } from '../app.js';
 import * as plateforme from '../plateforme.js';
-import { creerEntrepriseCliente } from '../entreprises-clientes.js';
-import { formulaire } from '../ui.js';
 
 /** Noms lisibles des collections */
 const NOMS = {
@@ -82,7 +80,6 @@ export async function afficher(conteneur) {
   const erreurs = lireErreurs();
   const cacheSw = (await caches?.keys?.().catch(() => [])) || [];
   const code = plateforme.codeCourant();
-  const clientes = (await plateforme.listerEntreprises()).sort((a, b) => a.code.localeCompare(b.code));
 
   conteneur.innerHTML = `
     <section class="une">
@@ -165,19 +162,7 @@ export async function afficher(conteneur) {
             : `<p class="aide">${pastille('ok', 'ok', 'Rien à signaler')}</p>`}
         </div>
 
-        <h3 class="section-titre">Entreprises clientes <span class="compteur-titre">${clientes.length}</span></h3>
-        <div class="carte">
-          <ul class="liste">
-            ${clientes.map((e) => `
-              <li class="element">
-                <span class="element-icone">${icone('entreprise', 18)}</span>
-                <div class="element-texte"><strong>${esc(e.raisonSociale)}</strong><span class="meta">Code <code>${esc(e.code)}</code> · créée le ${dateHeureFr(e.creeLe)}${e.demo ? ' · démonstration' : ''}</span></div>
-                ${e.code === code ? pastille('ok', 'ok', 'Ouverte') : ''}
-              </li>`).join('')}
-          </ul>
-          <button class="btn btn-primaire btn-petit" id="btn-nouvelle-entreprise" type="button">${icone('plus', 16)}Nouvelle entreprise cliente</button>
-          <p class="aide">Avec le serveur connecté, l'entreprise et son code fonctionnent sur tous les téléphones.</p>
-        </div>
+        <p class="aide">${icone('info', 14)} La création d'entreprises et les liens avec les filiales sont réservés aux concepteurs de l'application (espace concepteurs).</p>
 
         <h3 class="section-titre">Sauvegarde et outils</h3>
         <div class="carte outils">
@@ -257,44 +242,6 @@ export async function afficher(conteneur) {
     for (const cle of await caches.keys()) await caches.delete(cle);
     for (const reg of (await navigator.serviceWorker?.getRegistrations?.()) || []) await reg.unregister();
     location.reload();
-  });
-
-  // Nouvelle entreprise cliente : code, nom, puis accès du Directeur général (affiché une seule fois)
-  conteneur.querySelector('#btn-nouvelle-entreprise').addEventListener('click', async () => {
-    let resultat = null;
-    const v = await formulaire({
-      titre: 'Nouvelle entreprise cliente',
-      ok: 'Créer l\'entreprise',
-      html: `
-        <label class="champ"><span>Code entreprise</span><input name="code" required maxlength="20" class="saisie-code" placeholder="ex. SCCP" autocapitalize="characters"></label>
-        <p class="aide">3 à 20 caractères : lettres, chiffres, tirets. C'est ce code que les employés saisiront une seule fois.</p>
-        <label class="champ"><span>Raison sociale</span><input name="raisonSociale" required maxlength="100"></label>
-        <div class="grille-2">
-          <label class="champ"><span>Sigle</span><input name="sigle" required maxlength="24"></label>
-          <label class="champ"><span>Ville, pays</span><input name="ville" maxlength="60" value="Douala, Cameroun"></label>
-        </div>
-        <label class="champ"><span>Votre mot de passe de maintenance</span><input type="password" name="motDePasseMaintenance" required autocomplete="current-password"></label>
-        <p class="aide">Il sert à créer votre accès de maintenance dans la nouvelle entreprise (même identifiant, même mot de passe).</p>`,
-      valider: async (val) => {
-        try { resultat = await creerEntrepriseCliente(val); return ''; } catch (err) { return err.message; }
-      },
-    });
-    if (!v || !resultat) return;
-    await information({
-      titre: 'Entreprise créée',
-      html: `
-        <p>Transmettez ces informations au Directeur général de <strong>${esc(v.raisonSociale)}</strong>, en main propre.
-          Le mot de passe ne sera plus affiché ; il devra être changé à la première connexion.</p>
-        <dl class="infos identifiants">
-          <dt>Code entreprise</dt><dd><code>${esc(resultat.code)}</code></dd>
-          <dt>Identifiant</dt><dd><code>${esc(resultat.identifiant)}</code></dd>
-          <dt>Mot de passe</dt><dd><code class="mdp">${esc(resultat.motDePasse)}</code></dd>
-        </dl>
-        <p class="aide">Votre compte de maintenance fonctionne aussi dans cette entreprise (même identifiant, même mot de passe), pour régler son logo et ses couleurs.</p>
-        ${resultat.surServeur ? `<p class="aide">${icone('nuage', 14)} Enregistrée sur le serveur : le code fonctionne sur tous les téléphones.</p>`
-          : `<p class="message-erreur">${esc(resultat.avertissement || 'Enregistrée sur cet appareil seulement.')}</p>`}`,
-    });
-    rafraichir();
   });
 
   conteneur.querySelector('#btn-reset')?.addEventListener('click', async () => {

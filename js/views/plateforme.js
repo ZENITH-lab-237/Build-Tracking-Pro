@@ -1,0 +1,186 @@
+/**
+ * views/plateforme.js — Espace CONCEPTEURS : gestion des entreprises clientes.
+ *
+ * Accessible uniquement avec le code spécial des concepteurs + un compte "concepteur".
+ * On y voit toutes les entreprises clientes, regroupées par GROUPE (maison mère + filiales),
+ * avec leurs chiffres d'utilisation, et on peut :
+ *   - créer une entreprise (éventuellement comme filiale d'une maison mère) ;
+ *   - relier une entreprise à une maison mère, ou retirer ce lien ;
+ *   - suspendre / réactiver une entreprise ;
+ *   - redonner un mot de passe temporaire à son Directeur général.
+ * Relier des entreprises crée automatiquement la discussion « Direction du groupe »
+ * (DG, DAF et directeurs techniques de la maison mère et des filiales).
+ */
+
+import * as ec from '../entreprises-clientes.js';
+import { estConnecte } from '../serveur.js';
+import { icone } from '../icones.js';
+import { formulaire, confirmer, information } from '../ui.js';
+import { esc, dateHeureFr, dateFr, toast, pastille, nombre, $$ } from '../utils.js';
+import { rafraichir, etatVide } from '../app.js';
+
+/** Monogramme d'une entreprise (initiales du sigle) */
+const mono = (sigle) => esc(String(sigle || '?').split(/\s+/).map((m) => m[0]).join('').slice(0, 3).toUpperCase());
+
+export async function afficher(conteneur) {
+  if (!estConnecte()) {
+    conteneur.innerHTML = etatVide('horsLigne', 'Connexion au serveur nécessaire', 'La gestion des entreprises clientes se fait en ligne. Vérifiez le réseau puis rechargez.');
+    return;
+  }
+  let toutes;
+  try { toutes = await ec.listerEntreprises(); } catch (err) {
+    conteneur.innerHTML = etatVide('critique', 'Lecture impossible', esc(err.message));
+    return;
+  }
+  const clientes = toutes.filter((e) => e.type === 'client');
+  const meres = clientes.filter((e) => !e.parent_code);
+  const filialesDe = (code) => clientes.filter((e) => e.parent_code === code);
+  const nbFiliales = clientes.filter((e) => e.parent_code).length;
+  const comptes = clientes.reduce((t, e) => t + Number(e.nb_comptes), 0);
+  const messages = clientes.reduce((t, e) => t + Number(e.nb_messages), 0);
+
+  const ligne = (e, filiale = false) => `
+    <div class="ent-ligne ${filiale ? 'ent-filiale' : ''} ${e.actif ? '' : 'ent-suspendue'}" data-code="${esc(e.code)}">
+      <span class="ent-mono">${mono(e.sigle)}</span>
+      <div class="element-texte">
+        <strong>${esc(e.raison_sociale)}</strong>
+        <span class="meta">Code <code>${esc(e.code)}</code> · ${nombre(e.nb_comptes)} compte(s) · ${nombre(e.nb_messages)} message(s)
+          · ${e.derniere_activite ? `active le ${dateFr(e.derniere_activite)}` : `créée le ${dateFr(e.cree_le)}`}</span>
+      </div>
+      <div class="element-fin">
+        ${e.actif ? (filiale ? pastille('info', 'entreprise', 'Filiale') : pastille('ok', 'ok', 'Active')) : pastille('neutre', 'cadenas', 'Suspendue')}
+        <button class="btn-icone" data-gerer type="button" aria-label="Gérer ${esc(e.raison_sociale)}">${icone('reglages', 18)}</button>
+      </div>
+    </div>`;
+
+  conteneur.innerHTML = `
+    <section class="une">
+      <div>
+        <p class="surtitre">Espace concepteurs · indépendant des entreprises clientes</p>
+        <h2>${clientes.length} entreprise${clientes.length > 1 ? 's' : ''} cliente${clientes.length > 1 ? 's' : ''}${nbFiliales ? `, dont ${nbFiliales} filiale${nbFiliales > 1 ? 's' : ''}` : ''}</h2>
+      </div>
+      <button class="btn btn-primaire" id="btn-nouvelle" type="button">${icone('plus', 18)}Nouvelle entreprise</button>
+    </section>
+
+    <div class="tuiles">
+      <div class="tuile"><span class="tuile-label">Entreprises actives</span><span class="tuile-valeur">${clientes.filter((e) => e.actif).length}</span><span class="tuile-detail">${clientes.filter((e) => !e.actif).length} suspendue(s)</span></div>
+      <div class="tuile"><span class="tuile-label">Groupes</span><span class="tuile-valeur">${meres.filter((m) => filialesDe(m.code).length).length}</span><span class="tuile-detail">${nbFiliales} filiale(s) reliée(s)</span></div>
+      <div class="tuile"><span class="tuile-label">Comptes</span><span class="tuile-valeur">${nombre(comptes)}</span><span class="tuile-detail">toutes entreprises</span></div>
+      <div class="tuile"><span class="tuile-label">Messages échangés</span><span class="tuile-valeur">${nombre(messages)}</span><span class="tuile-detail">messagerie</span></div>
+    </div>
+
+    <h3 class="section-titre">Entreprises et groupes</h3>
+    <div class="liste-groupes">
+      ${meres.map((m) => `
+        <article class="carte groupe-carte">
+          ${ligne(m)}
+          ${filialesDe(m.code).map((f) => ligne(f, true)).join('')}
+        </article>`).join('') || etatVide('entreprise', 'Aucune entreprise cliente', 'Créez la première avec « Nouvelle entreprise ».')}
+    </div>
+
+    <div class="bandeau-info">
+      ${icone('info', 18)}
+      <span>Pour régler le logo ou les couleurs d'une entreprise : sur l'écran de connexion, saisissez <strong>son code</strong>,
+        l'identifiant <code>maintenance</code> et <strong>votre mot de passe de concepteur</strong> (celui donné à la création).</span>
+    </div>
+  `;
+
+  /* ---------- Nouvelle entreprise ---------- */
+  conteneur.querySelector('#btn-nouvelle').addEventListener('click', async () => {
+    let resultat = null;
+    const v = await formulaire({
+      titre: 'Nouvelle entreprise cliente',
+      ok: 'Créer l\'entreprise',
+      html: `
+        <label class="champ"><span>Code entreprise</span><input name="code" required maxlength="20" class="saisie-code" placeholder="ex. SCCP" autocapitalize="characters"></label>
+        <p class="aide">3 à 20 caractères (lettres, chiffres, tirets). Les employés le saisiront une seule fois.</p>
+        <label class="champ"><span>Raison sociale</span><input name="raisonSociale" required maxlength="100"></label>
+        <label class="champ"><span>Sigle</span><input name="sigle" required maxlength="24"></label>
+        <label class="champ"><span>Maison mère (facultatif)</span>
+          <select name="parentCode"><option value="">Aucune : entreprise indépendante ou maison mère</option>
+            ${meres.filter((m) => m.actif).map((m) => `<option value="${esc(m.code)}">${esc(m.raison_sociale)} (${esc(m.code)})</option>`).join('')}
+          </select></label>
+        <label class="champ"><span>Votre mot de passe de concepteur</span><input type="password" name="motDePasseConcepteur" required autocomplete="current-password"></label>
+        <p class="aide">Il crée votre accès « maintenance » dans cette entreprise (logo, couleurs, support).</p>`,
+      valider: async (val) => {
+        try { resultat = await ec.creerEntrepriseCliente(val); return ''; } catch (err) { return err.message; }
+      },
+    });
+    if (!v || !resultat) return;
+    await information({
+      titre: 'Entreprise créée',
+      html: `
+        <p>Transmettez ces informations au Directeur général de <strong>${esc(v.raisonSociale)}</strong>, en main propre.
+          Le mot de passe ne sera plus affiché ; il devra être changé à la première connexion, sur n'importe quel téléphone.</p>
+        <dl class="infos identifiants">
+          <dt>Code entreprise</dt><dd><code>${esc(resultat.code)}</code></dd>
+          <dt>Identifiant</dt><dd><code>dg</code></dd>
+          <dt>Mot de passe</dt><dd><code class="mdp">${esc(resultat.motDePasse)}</code></dd>
+        </dl>
+        ${v.parentCode ? `<p class="aide">${icone('entreprise', 14)} Filiale de <code>${esc(v.parentCode)}</code> : la discussion « Direction du groupe » est disponible.</p>` : ''}`,
+    });
+    rafraichir();
+  });
+
+  /* ---------- Gérer une entreprise ---------- */
+  $$('[data-gerer]', conteneur).forEach((b) => b.addEventListener('click', async () => {
+    const e = clientes.find((x) => x.code === b.closest('[data-code]').dataset.code);
+    const aDesFiliales = filialesDe(e.code).length > 0;
+    let action = '';
+    await formulaire({
+      titre: e.raison_sociale,
+      ok: 'Fermer', annuler: false,
+      html: `
+        <dl class="infos">
+          <dt>Code</dt><dd><code>${esc(e.code)}</code></dd>
+          <dt>Créée le</dt><dd>${dateHeureFr(e.cree_le)}</dd>
+          <dt>Groupe</dt><dd>${e.parent_code ? `Filiale de <code>${esc(e.parent_code)}</code>` : aDesFiliales ? `Maison mère de ${filialesDe(e.code).length} filiale(s)` : 'Entreprise indépendante'}</dd>
+        </dl>
+        <div class="actions-secondaires">
+          ${e.parent_code ? `<button type="button" class="btn btn-secondaire btn-petit" data-act="delier">${icone('fermer', 16)}Retirer de son groupe</button>`
+            : !aDesFiliales ? `<button type="button" class="btn btn-secondaire btn-petit" data-act="lier">${icone('entreprise', 16)}Relier à une maison mère</button>` : ''}
+          <button type="button" class="btn btn-secondaire btn-petit" data-act="dg">${icone('cle', 16)}Nouvel accès pour le DG</button>
+          <button type="button" class="btn ${e.actif ? 'btn-danger-doux' : 'btn-secondaire'} btn-petit" data-act="activer">${icone(e.actif ? 'cadenas' : 'ok', 16)}${e.actif ? 'Suspendre' : 'Réactiver'}</button>
+        </div>`,
+      apresOuverture: (dlg) => dlg.querySelectorAll('[data-act]').forEach((x) => x.addEventListener('click', () => {
+        action = x.dataset.act;
+        dlg.querySelector('form').requestSubmit();
+      })),
+    });
+
+    try {
+      if (action === 'lier') {
+        const choix = await formulaire({
+          titre: `Maison mère de ${e.raison_sociale}`, ok: 'Relier',
+          html: `<label class="champ"><span>Maison mère</span><select name="parentCode" required>
+            ${meres.filter((m) => m.code !== e.code && m.actif).map((m) => `<option value="${esc(m.code)}">${esc(m.raison_sociale)} (${esc(m.code)})</option>`).join('')}
+          </select></label>
+          <p class="aide">Les DG, DAF et directeurs techniques des deux entreprises partageront la discussion « Direction du groupe ».</p>`,
+        });
+        if (!choix) return;
+        await ec.lierFiliale(e.code, choix.parentCode);
+        toast(`${e.sigle} est maintenant une filiale de ${choix.parentCode}`);
+      } else if (action === 'delier') {
+        if (!await confirmer(`Retirer ${e.raison_sociale} du groupe de ${e.parent_code} ?`, { ok: 'Retirer' })) return;
+        await ec.lierFiliale(e.code, null);
+        toast('Lien retiré');
+      } else if (action === 'activer') {
+        if (e.actif && !await confirmer(`Suspendre ${e.raison_sociale} ? Ses employés ne pourront plus utiliser le serveur (messagerie, connexion depuis un nouveau téléphone).`, { ok: 'Suspendre', danger: true })) return;
+        await ec.activerEntreprise(e.code, !e.actif);
+        toast(e.actif ? 'Entreprise suspendue' : 'Entreprise réactivée', 'info');
+      } else if (action === 'dg') {
+        if (!await confirmer(`Donner un nouveau mot de passe temporaire au Directeur général de ${e.raison_sociale} ?`, { ok: 'Générer' })) return;
+        const mdp = await ec.reinitialiserDg(e.code);
+        await information({
+          titre: 'Nouvel accès du Directeur général',
+          html: `<dl class="infos identifiants"><dt>Code entreprise</dt><dd><code>${esc(e.code)}</code></dd>
+            <dt>Identifiant</dt><dd><code>dg</code></dd><dt>Mot de passe</dt><dd><code class="mdp">${esc(mdp)}</code></dd></dl>
+            <p class="aide">À changer à la première connexion.</p>`,
+        });
+      } else return;
+      rafraichir();
+    } catch (err) {
+      toast(err.message, 'erreur');
+    }
+  }));
+}
