@@ -19,6 +19,7 @@ import { chargerEntreprise, entreprise, logoHtml } from './entreprise.js';
 import { demarrerDiagnostic } from './diagnostic.js';
 import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
+import { VERSION_APP } from './version.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
@@ -407,5 +408,23 @@ async function demarrer() {
 
 demarrer().catch((err) => {
   console.error('Démarrage impossible', err);
-  document.getElementById('app').innerHTML = etatVide('critique', 'Démarrage impossible', `${esc(err.message || err)}. Fermez les autres onglets de l'application puis rechargez la page.`);
+  // Même en cas d'échec, on vérifie s'il existe une version plus récente (elle corrige peut-être
+  // le problème) : sinon le téléphone resterait bloqué sur la version en panne.
+  navigator.serviceWorker?.getRegistration().then((reg) => reg?.update()).catch(() => {});
+  document.getElementById('app').innerHTML = etatVide('critique', 'Démarrage impossible',
+    `${esc(err.message || err)} (version ${esc(VERSION_APP)}).<br>Touchez « Réparer » : l'application est retéléchargée.
+     Les données déjà envoyées au serveur ne sont pas perdues.<br><br>
+     <button type="button" class="btn btn-primaire" id="btn-reparer-demarrage">Réparer</button>`);
+  // Réparer : nouvelle version de l'application ET base locale de l'entreprise remise à zéro
+  // (elle revient du serveur) — la cause la plus probable d'un échec au démarrage.
+  document.getElementById('btn-reparer-demarrage')?.addEventListener('click', async () => {
+    try {
+      const code = plateforme.codeMemorise();
+      if (code) { const { effacerDonneesLocales } = await import('./db.js'); await effacerDonneesLocales(code); }
+      for (const cle of Object.keys(localStorage)) if (/^btp_(curseur_sync|import_|donnees_illisibles|chiffre_)/.test(cle)) localStorage.removeItem(cle);
+      if (window.caches) for (const c of await caches.keys()) await caches.delete(c);
+      for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.unregister();
+    } catch (e) { console.warn('Réparation incomplète', e); }
+    location.reload();
+  });
 });
