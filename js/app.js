@@ -24,6 +24,7 @@ import { esc, toast, initiales } from './utils.js';
 import * as vueCodeEntreprise from './views/code-entreprise.js';
 import * as vueConnexion from './views/connexion.js';
 import * as vueMotDePasse from './views/mot-de-passe.js';
+import * as vueDoubleAuth from './views/double-auth.js';
 import * as vueAccueil from './views/accueil.js';
 import * as vueTableauBord from './views/tableau-bord.js';
 import * as vueChantiers from './views/chantiers.js';
@@ -35,6 +36,7 @@ import * as vueRapport from './views/rapport.js';
 import * as vueSignalements from './views/signalements.js';
 import * as vueMessagerie from './views/messagerie.js';
 import { nombreNonLus, surNouveauMessage, demarrerMessagerieServeur, arreterMessagerieServeur } from './messagerie.js';
+import { demarrerAppels } from './appels.js';
 import * as vueHistorique from './views/historique.js';
 import * as vueComptes from './views/comptes.js';
 import * as vueEntreprise from './views/entreprise.js';
@@ -153,13 +155,16 @@ function entreeActive(chemin) {
   return alias[racine] || racine;
 }
 
-/** Dessine la barre latérale (ordinateur) et la barre du bas (téléphone) */
+/**
+ * Dessine la barre latérale (ordinateur) et la barre du bas (téléphone).
+ * chemin = null : menus masqués (écrans obligatoires avant d'entrer : code, mot de passe).
+ */
 function dessinerNavigation(chemin) {
   const u = auth.utilisateurCourant();
   const laterale = document.getElementById('laterale');
   const nav = document.getElementById('nav-bas');
   const marque = document.getElementById('entete-marque');
-  if (!u) { laterale.hidden = true; nav.hidden = true; return; }
+  if (!u || chemin === null) { laterale.hidden = true; nav.hidden = true; return; }
 
   const actif = entreeActive(chemin);
   const entrees = MENU.filter((m) => m.visible(u));
@@ -236,10 +241,19 @@ async function router() {
     return vueConnexion.afficher(conteneur, {}, (userConnecte) => allerA(pageAccueil(userConnecte)));
   }
 
+  // Compte concepteur : code de double authentification obligatoire avant TOUT autre écran
+  // (y compris le changement de mot de passe, que le serveur refuse sans ce code)
+  if (auth.doubleAuthRequise(u)) {
+    entete.hidden = true;
+    dessinerNavigation(null); // aucun menu tant que le code n'est pas vérifié
+    document.body.classList.remove('connecte');
+    return vueDoubleAuth.afficher(conteneur, {}, () => allerA(pageAccueil()));
+  }
+
   // Mot de passe temporaire : changement obligatoire avant d'aller plus loin
   if (u.doitChangerMdp) {
     entete.hidden = true;
-    dessinerNavigation('');
+    dessinerNavigation(null);
     document.body.classList.remove('connecte');
     return vueMotDePasse.afficher(conteneur, { force: true }, () => allerA(pageAccueil()));
   }
@@ -363,6 +377,8 @@ async function demarrer() {
   surNouveauMessage(() => majPastilleMessagerie(), 'menu');
   // Serveur connecté : temps réel de la messagerie et envoi des messages écrits hors ligne
   demarrerMessagerieServeur();
+  // Appels vocaux : écoute des appels entrants dès que le serveur est connecté
+  demarrerAppels();
   window.addEventListener('btp:serveur-connecte', () => {
     majPastilleMessagerie();
     // La messagerie ouverte en mode local passe en mode serveur : on la recharge

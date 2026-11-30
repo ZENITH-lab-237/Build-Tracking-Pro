@@ -42,6 +42,13 @@ const idLocal = (p) => (!p.entreprise_code || p.entreprise_code === codeCourant(
 const versLocal = (uuid) => { const p = profils.find((x) => x.user_id === uuid); return p ? idLocal(p) : uuid; };
 const versUuid = (localId) => profils.find((p) => idLocal(p) === localId)?.user_id;
 
+/** Profil serveur d'une personne à partir de son uuid (nom de l'appelant d'un appel vocal) */
+export async function profilParUuid(uuid) {
+  let p = profils.find((x) => x.user_id === uuid);
+  if (!p) { await chargerProfils(true).catch(() => {}); p = profils.find((x) => x.user_id === uuid); }
+  return p || null;
+}
+
 /** Personnes de l'entreprise, au format de l'application (pour la liste des destinataires) */
 export async function utilisateurs() {
   if (!estConnecte() && !profils.length) profils = lireCache('profils', []);
@@ -77,6 +84,7 @@ const DUREE_LIEN_S = 3600;
  * Sécurité : le stockage n'accepte que des types sûrs (PDF, Office, images, audio), jamais de page web.
  */
 async function lien(p) {
+  if (!p.chemin) return ''; // pièce sans fichier (ex. trace d'un appel vocal)
   const memo = cacheLiens.get(p.chemin);
   if (memo && memo.expire > Date.now() + 60_000) return memo.url;
   const options = p.genre === 'document' ? { download: p.nom } : undefined;

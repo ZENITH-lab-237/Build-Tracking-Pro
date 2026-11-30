@@ -67,3 +67,24 @@ export async function reinitialiserDg(code) {
   await gererComptes('reinit_dg', { code, motDePasse });
   return motDePasse;
 }
+
+/* ------------------------------------------------------------------ */
+/* Sécurité de l'espace concepteurs (v0.7)                             */
+/* ------------------------------------------------------------------ */
+
+/** Les comptes concepteurs (pour la réinitialisation de la double authentification) */
+export async function listerConcepteurs() {
+  exigerServeur();
+  const { data, error } = await sb().from('profils').select('local_id, identifiant, nom, actif').eq('role', 'concepteur').order('identifiant');
+  if (error) throw new Error('Lecture des concepteurs impossible.');
+  return data || [];
+}
+
+/**
+ * Téléphone perdu ou changé : supprime la double authentification d'un AUTRE concepteur.
+ * À sa prochaine connexion, il scannera un nouveau QR code. L'action est inscrite au journal.
+ */
+export async function reinitialiserDoubleAuth(localId) {
+  exigerServeur();
+  await gererComptes('reinit_mfa', { local_id: localId });
+}

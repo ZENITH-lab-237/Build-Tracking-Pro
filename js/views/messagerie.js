@@ -21,6 +21,7 @@
 import * as auth from '../auth.js';
 import * as msg from '../messagerie.js';
 import { peutEnvoyer, repartirDestinataires } from '../messagerie-regles.js';
+import * as appels from '../appels.js';
 import { entreprise } from '../entreprise.js';
 import { reduireImage } from '../images.js';
 import { icone } from '../icones.js';
@@ -207,7 +208,7 @@ export async function afficher(conteneur, { id, query }) {
         ${!mien && groupe ? `<span class="avatar avatar-petit">${suite ? '' : esc(initiales(auteur?.nom))}</span>` : ''}
         <div class="bulle">
           ${!mien && groupe && !suite ? `<span class="bulle-auteur">${esc(etiquette(auteur))}</span>` : ''}
-          ${(m.pieces || []).map(pieceHtml).join('')}
+          ${(m.pieces || []).map((p) => pieceHtml(p, mien)).join('')}
           ${m.texte ? `<p class="bulle-texte">${esc(m.texte)}</p>` : ''}
           <span class="bulle-meta">${heure(m.envoyeLe)}${mien ? ` · <span class="bulle-etat">${etatMessage(m)}</span>` : ''}</span>
         </div>
@@ -230,7 +231,14 @@ export async function afficher(conteneur, { id, query }) {
     return conversation.type === 'groupe' ? `Lu par ${autres}` : `${icone('valider', 12)}Lu`;
   }
 
-  function pieceHtml(p) {
+  function pieceHtml(p, mien = false) {
+    // Trace d'un appel vocal (écrite par le serveur ; l'auteur du message est toujours l'appelant)
+    if (p.genre === 'appel') {
+      const libelle = p.statut === 'termine' ? 'Appel vocal' : p.statut === 'refuse' ? 'Appel refusé' : mien ? 'Sans réponse' : 'Appel manqué';
+      return `<div class="piece-appel appel-${esc(p.statut || 'manque')}">
+          <span class="piece-appel-icone">${icone(p.statut === 'termine' ? 'telephone' : 'appelManque', 18)}</span>
+          <span class="element-texte"><strong>${libelle}</strong>${p.statut === 'termine' ? `<small>${duree(p.duree || 0)}</small>` : ''}</span></div>`;
+    }
     const url = adresse(p);
     if (!url) return `<p class="piece-indisponible">${icone('horsLigne', 14)} ${p.genre === 'audio' ? 'Vocal' : 'Fichier'} disponible avec le réseau</p>`;
     if (p.genre === 'image') return `<button type="button" class="piece-image" data-photo><img src="${url}" alt="${esc(p.nom)}" loading="lazy" decoding="async"></button>`;
@@ -343,6 +351,8 @@ export async function afficher(conteneur, { id, query }) {
         <a class="btn-icone fil-retour" href="#/messagerie" aria-label="Retour aux conversations">${icone('gauche', 20)}</a>
         ${avatarConv(conversation)}
         <div class="element-texte"><strong>${esc(titreConv(conversation))}</strong><small class="meta" id="fil-sous-titre">${esc(sousTitreConv(conversation))}</small></div>
+        ${peut && conversation.serveur && conversation.type === 'directe' && appels.appelsDisponibles()
+          ? `<button type="button" class="btn-icone btn-appel" id="btn-appel" aria-label="Appel vocal" title="Appel vocal">${icone('telephone', 20)}</button>` : ''}
       </header>
       <div class="fil-messages" id="fil-messages" aria-live="polite"></div>
       <div class="saisie-indicateur" id="saisie" hidden><span class="points"><i></i><i></i><i></i></span><span></span></div>
@@ -366,6 +376,11 @@ export async function afficher(conteneur, { id, query }) {
     `;
     // La saisie est utilisable tout de suite, sans attendre le chargement des messages (réseau lent)
     if (peut) brancherCompositeur();
+    // Appel vocal : mêmes règles que les messages (vérifiées aussi par le serveur)
+    fil.querySelector('#btn-appel')?.addEventListener('click', () => {
+      const autre = personne(autreDe(conversation));
+      appels.lancerAppel(conversation.id, { nom: autre?.nom || titreConv(conversation), fonction: autre?.fonction || '' });
+    });
     brancherPhotos(zone());
     zone().addEventListener('scroll', majBoutonBas, { passive: true });
     fil.querySelector('#btn-bas').addEventListener('click', () => { nouveauxEnBas = 0; allerEnBas(true); });

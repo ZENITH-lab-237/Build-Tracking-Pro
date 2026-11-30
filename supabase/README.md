@@ -3,6 +3,17 @@
 Projet : `build-tracking-pro` (référence `trecjiqogwlsbirccqan`, région Paris `eu-west-3`, offre gratuite).
 Adresse : https://trecjiqogwlsbirccqan.supabase.co
 
+## Sécurité des concepteurs et appels vocaux (version 0.7)
+
+- `private.est_concepteur()` exige un jeton **aal2** (double authentification TOTP faite) : sans le code à 6 chiffres,
+  aucune donnée ni action de concepteur (règles RLS, `stats_entreprises`, fonction `gerer-comptes`).
+- Table `journal_securite` (lecture : concepteurs ; écriture : serveur seulement) et `noter_connexion_concepteur()`.
+- `gerer-comptes` : contrôle aal2, inscription au journal, action `reinit_mfa` (un concepteur réinitialise la double authentification d'un autre).
+- Table `appels` + `lancer_appel()`, `repondre_appel()`, `terminer_appel()` : mêmes règles que les messages (`private.peut_envoyer`).
+  Signalisation WebRTC sur le canal Realtime **privé** `appel:<id>`, réservé aux deux interlocuteurs (`private.membre_appel`).
+- La double authentification TOTP doit rester activée dans Authentication → Multi-Factor (activée par défaut).
+- Note : Supabase exige que la demande de code et sa vérification viennent de la même adresse IP ; l'application réessaie si elle change.
+
 ## Espace concepteurs (version 0.6)
 
 - Entreprise de type `plateforme` (code spécial dans le PDF privé des concepteurs), comptes de rôle `concepteur`.
@@ -38,6 +49,7 @@ Adresse : https://trecjiqogwlsbirccqan.supabase.co
 
 - `migrations/0001_structure.sql` : la base de la version 0.5 (tables, fonctions, règles RLS, stockage, temps réel).
 - `migrations/0002_concepteurs_filiales_messagerie.sql` : ajouts de la version 0.6.
+- `migrations/0003_securite_concepteurs_et_appels.sql` : double authentification, journal de sécurité, appels vocaux (0.7).
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

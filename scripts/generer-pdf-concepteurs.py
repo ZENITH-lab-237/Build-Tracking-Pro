@@ -60,6 +60,19 @@ for x in ['<b>Créer une entreprise cliente</b> (code, raison sociale, sigle, ma
           '<b>Créer d\'autres comptes concepteurs</b> (menu « Comptes »), suivre l\'utilisation (comptes, messages, dernière activité).',
           'Aucune entreprise cliente, pas même DEMO, ne peut créer d\'entreprise : le serveur le refuse.']:
     h.append(Paragraph('• ' + x, S('li', leftIndent=10, spaceAfter=4)))
+h += [Paragraph('Double authentification (obligatoire depuis la version 0.7)', h2),
+      boite([Paragraph('Le mot de passe seul ne suffit plus : chaque connexion demande aussi un <b>code à 6 chiffres</b> '
+                       'qui change toutes les 30 secondes, affiché par une application sur <b>votre</b> téléphone.', corps)])]
+for x in ['<b>Avant la première connexion</b> : installez Google Authenticator, Microsoft Authenticator ou 2FAS (gratuits).',
+          '<b>Première connexion</b> : après le mot de passe, un QR code s\'affiche. Dans l\'application : « Ajouter » → « Scanner un QR code », '
+          'puis saisissez le code affiché. (Sans appareil photo : « Saisir la clé à la main ».)',
+          '<b>Connexions suivantes</b> : code entreprise, identifiant, mot de passe, puis le code à 6 chiffres du moment.',
+          'Connexion <b>en ligne uniquement</b> ; déconnexion automatique après <b>10 minutes</b> sans activité ; 5 codes faux = déconnexion.',
+          '<b>Téléphone perdu ou changé</b> : demandez à un AUTRE concepteur (espace concepteurs → « Sécurité » → « Réinitialiser sa double '
+          'authentification »), après qu\'il a vérifié votre identité par téléphone ou en personne. Vous scannerez un nouveau QR code.',
+          'Le <b>journal de sécurité</b> (même écran) liste chaque connexion (appareil, adresse IP) et chaque action sensible : '
+          'consultez-le régulièrement ; une connexion inconnue = changez votre mot de passe et prévenez les autres concepteurs.']:
+    h.append(Paragraph('• ' + x, S('li2', leftIndent=10, spaceAfter=4)))
 h += [Paragraph('Régler le logo d\'une entreprise cliente', h2),
       Paragraph('À la création, un accès « maintenance » est créé dans l\'entreprise avec <b>votre</b> mot de passe de concepteur. '
                 'Sur l\'écran de connexion : code de l\'entreprise, identifiant <font face="Mono-B">maintenance</font>, votre mot de passe. '

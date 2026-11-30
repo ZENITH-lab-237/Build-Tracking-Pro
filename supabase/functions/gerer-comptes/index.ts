@@ -1,5 +1,5 @@
 /**
- * Fonction serveur "gerer-comptes" (Supabase Edge Function, Deno) — version 0.6.
+ * Fonction serveur "gerer-comptes" (Supabase Edge Function, Deno) — version 0.7.
  *
  * Elle seule utilise la clé SECRÈTE du projet (SUPABASE_SERVICE_ROLE_KEY, fournie par Supabase,
  * jamais dans l'application).
@@ -13,9 +13,13 @@
  *   - activer_entreprise  : suspendre / réactiver une entreprise cliente
  *   - reinit_dg           : nouveau mot de passe temporaire pour le DG d'une entreprise cliente
  *   - creer_compte        : nouveaux comptes concepteurs
+ *   - reinit_mfa          : réinitialiser la double authentification d'un autre concepteur (téléphone perdu)
  * Une entreprise cliente (y compris DEMO) ne peut PAS créer d'autres entreprises.
+ *
+ * Sécurité (v0.7) : les actions de concepteur exigent la DOUBLE AUTHENTIFICATION (jeton "aal2")
+ * et chacune est inscrite dans le journal de sécurité (table journal_securite).
  */
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -54,8 +58,19 @@ Deno.serve(async (req) => {
   if (!user) return erreur('Non connecté', 401);
   const { data: moi } = await admin.from('profils').select('*, entreprises!inner(type, actif)').eq('user_id', user.id).eq('actif', true).maybeSingle();
   if (!moi || !moi.entreprises?.actif) return erreur('Compte ou entreprise inactif', 403);
-  const concepteur = moi.role === 'concepteur' && moi.entreprises.type === 'plateforme';
+  // Niveau d'authentification du jeton (déjà vérifié par Supabase) : "aal2" = double authentification faite
+  let aal = '';
+  try { aal = JSON.parse(atob(jeton.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aal || ''; } catch { /* jeton illisible */ }
+  const estCompteConcepteur = moi.role === 'concepteur' && moi.entreprises.type === 'plateforme';
+  if (estCompteConcepteur && aal !== 'aal2') return erreur('Double authentification requise', 403);
+  const concepteur = estCompteConcepteur && aal === 'aal2';
   if (!concepteur && !['dg', 'developpeur'].includes(moi.role)) return erreur('Action réservée à la direction générale et à la maintenance', 403);
+
+  // Journal de sécurité : chaque action d'un concepteur est inscrite (adresse et appareil compris)
+  const appareil = `${req.headers.get('x-forwarded-for') || ''} ${req.headers.get('user-agent') || ''}`.trim().slice(0, 200);
+  const journaliser = (evenement: string, detail: string) => (concepteur
+    ? admin.from('journal_securite').insert({ user_id: moi.user_id, identifiant: moi.identifiant, evenement, detail: detail.slice(0, 300), appareil })
+    : Promise.resolve());
 
   let corps: Record<string, unknown>;
   try { corps = await req.json(); } catch { return erreur('Requête illisible'); }
@@ -88,6 +103,7 @@ Deno.serve(async (req) => {
         nom: c.nom, fonction: c.fonction || '', role: c.role, chantiers: c.chantiers || [], doit_changer_mdp: true,
       });
       if (e2) { await admin.auth.admin.deleteUser(cree.user.id); return erreur('Création du profil impossible'); }
+      await journaliser('creer_compte', `${c.identifiant} (${c.role})`);
       return reponse({ ok: true });
     }
 
@@ -141,6 +157,7 @@ Deno.serve(async (req) => {
         if (error || !cree.user) return erreur('Création des comptes impossible');
         await admin.from('profils').insert({ user_id: cree.user.id, entreprise_code: e.code, local_id: c.local_id, identifiant: c.identifiant, nom: c.nom, fonction: c.fonction, role: c.role, doit_changer_mdp: c.temporaire });
       }
+      await journaliser('creer_entreprise', `${e.code} — ${e.raisonSociale}${e.parentCode ? ` (filiale de ${e.parentCode})` : ''}`);
       return reponse({ ok: true });
     }
 
@@ -155,6 +172,7 @@ Deno.serve(async (req) => {
         if (count) return erreur('Cette entreprise a déjà des filiales : elle ne peut pas devenir une filiale.');
       }
       await admin.from('entreprises').update({ parent_code: corps.parentCode || null }).eq('code', filiale.code);
+      await journaliser('lier_filiale', corps.parentCode ? `${filiale.code} → filiale de ${corps.parentCode}` : `${filiale.code} retirée de son groupe`);
       return reponse({ ok: true });
     }
 
@@ -163,6 +181,7 @@ Deno.serve(async (req) => {
       const ent = await entrepriseCliente(corps.code);
       if (!ent) return erreur('Entreprise introuvable', 404);
       await admin.from('entreprises').update({ actif: corps.actif !== false }).eq('code', ent.code);
+      await journaliser(corps.actif !== false ? 'reactiver_entreprise' : 'suspendre_entreprise', ent.code);
       return reponse({ ok: true });
     }
 
@@ -175,6 +194,20 @@ Deno.serve(async (req) => {
       if (!dg) return erreur('Directeur général introuvable', 404);
       await admin.auth.admin.updateUserById(dg.user_id, { password: corps.motDePasse as string, ban_duration: 'none' });
       await admin.from('profils').update({ doit_changer_mdp: true, actif: true }).eq('user_id', dg.user_id);
+      await journaliser('reinit_dg', ent.code);
+      return reponse({ ok: true });
+    }
+
+    case 'reinit_mfa': {
+      // Téléphone perdu : un AUTRE concepteur supprime la double authentification de son collègue,
+      // qui devra la reconfigurer à sa prochaine connexion.
+      if (!concepteur) return reserveConcepteurs();
+      const cible = await trouver(corps.local_id);
+      if (!cible || cible.role !== 'concepteur') return erreur('Concepteur introuvable', 404);
+      if (cible.user_id === moi.user_id) return erreur('Demandez à un autre concepteur de le faire', 403);
+      const { data: facteurs } = await admin.auth.admin.mfa.listFactors({ userId: cible.user_id });
+      for (const f of facteurs?.factors || []) await admin.auth.admin.mfa.deleteFactor({ userId: cible.user_id, id: f.id });
+      await journaliser('reinit_mfa', `Double authentification réinitialisée pour ${cible.identifiant}`);
       return reponse({ ok: true });
     }
 

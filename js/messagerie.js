@@ -196,6 +196,7 @@ export function apercu(m) {
   if (m.texte) return m.texte;
   const p = m.pieces?.[0];
   if (!p) return '';
+  if (p.genre === 'appel') return p.statut === 'termine' ? 'Appel vocal' : p.statut === 'refuse' ? 'Appel refusé' : 'Appel manqué';
   if (p.genre === 'audio') return 'Message vocal';
   if (p.genre === 'image') return 'Photo';
   return `Document : ${p.nom}`;

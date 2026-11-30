@@ -1,11 +1,14 @@
 /**
  * serveur.js — Connexion au serveur Supabase (base de données + comptes + fichiers + temps réel).
  *
- * Rôle dans l'application (version 0.5) :
+ * Rôle dans l'application (version 0.7) :
  *   - la MESSAGERIE passe par le serveur : les messages arrivent sur le téléphone du destinataire ;
  *   - le CODE ENTREPRISE et les COMPTES sont vérifiés par le serveur, ce qui permet de se connecter
  *     depuis n'importe quel téléphone ;
  *   - les autres modules (chantiers, budget, achats...) restent pour l'instant sur l'appareil.
+ *
+ *   - les comptes CONCEPTEURS exigent la DOUBLE AUTHENTIFICATION (mot de passe + code à 6 chiffres
+ *     d'une application d'authentification : Google Authenticator, Microsoft Authenticator...).
  *
  * Fonctionnement hors ligne : si le serveur est injoignable, l'application continue avec les
  * données de l'appareil ; les messages écrits sans réseau partent dès le retour de la connexion.
@@ -24,6 +27,23 @@ export const SERVEUR = {
 let client = null;
 let connecte = false;      // vrai quand une session serveur valide est ouverte
 let profil = null;         // profil serveur de la personne connectée
+let niveauAuth = 'aal1';   // "aal1" = mot de passe seul ; "aal2" = mot de passe + code à 6 chiffres
+
+/** Prévient l'application qu'une session serveur COMPLÈTE est ouverte (messagerie, temps réel...) */
+function annoncerConnexion() {
+  // Un concepteur n'est "connecté" qu'après la double authentification
+  if (profil?.role === 'concepteur' && niveauAuth !== 'aal2') return;
+  window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
+}
+
+/** Lit le niveau d'authentification de la session (dans le jeton, sans appel réseau) */
+async function lireNiveau() {
+  try {
+    const { data } = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
+    niveauAuth = data?.currentLevel || 'aal1';
+  } catch { niveauAuth = 'aal1'; }
+  return niveauAuth;
+}
 
 /** Le client Supabase (bibliothèque chargée par index.html : js/vendor/supabase.js) */
 export function sb() {
@@ -70,7 +90,8 @@ export async function connecter(identifiant, motDePasse, code) {
     if (error) { connecte = false; return null; }
     profil = await avecDelai(chargerProfil(code));
     connecte = Boolean(profil);
-    if (connecte) window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
+    await lireNiveau();
+    if (connecte) annoncerConnexion();
     return profil;
   } catch {
     connecte = false;
@@ -86,7 +107,8 @@ export async function restaurer(code) {
     if (!session) return null;
     profil = navigator.onLine ? await avecDelai(chargerProfil(code)) : null;
     connecte = Boolean(profil);
-    if (connecte) window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
+    await lireNiveau();
+    if (connecte) annoncerConnexion();
     return profil;
   } catch {
     return null;
@@ -96,6 +118,8 @@ export async function restaurer(code) {
 export async function deconnecter() {
   connecte = false;
   profil = null;
+  niveauAuth = 'aal1';
+  window.dispatchEvent(new CustomEvent('btp:serveur-deconnecte')); // ex. : arrêt de l'écoute des appels
   try { await sb()?.auth.signOut({ scope: 'local' }); } catch { /* hors ligne : la session locale est effacée quand même */ }
 }
 
@@ -146,4 +170,73 @@ export async function synchroniserCompte(u) {
   } catch (err) {
     return err.message;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Double authentification (comptes concepteurs)                       */
+/* ------------------------------------------------------------------ */
+/*
+ * Principe (norme TOTP, la même que pour les banques en ligne) :
+ *   1. à la première connexion, le concepteur scanne un QR code avec une application
+ *      d'authentification sur SON téléphone ; le serveur et l'application partagent alors un secret ;
+ *   2. ensuite, à chaque connexion, il saisit le code à 6 chiffres affiché par l'application
+ *      (il change toutes les 30 secondes).
+ * Sans ce code, le serveur refuse TOUTES les actions de concepteur (règle "aal2" dans la base
+ * et dans la fonction "gerer-comptes") : un mot de passe volé ne suffit plus.
+ */
+
+/** Vrai si la session serveur a passé la double authentification */
+export const doubleAuthFaite = () => connecte && niveauAuth === 'aal2';
+
+/** Le compte a-t-il déjà une application d'authentification configurée ? Renvoie son facteur ou null */
+export async function facteurConfigure() {
+  const { data, error } = await avecDelai(sb().auth.mfa.listFactors());
+  if (error) throw new Error('Serveur injoignable');
+  return (data?.totp || []).find((f) => f.status === 'verified') || null;
+}
+
+/**
+ * Première configuration : crée un nouveau secret et renvoie de quoi l'afficher
+ * { id, qr (image SVG à scanner), secret (à saisir à la main si le scan est impossible) }.
+ * Les essais de configuration non terminés sont d'abord effacés.
+ */
+export async function preparerDoubleAuth() {
+  const { data: liste } = await sb().auth.mfa.listFactors();
+  for (const f of (liste?.all || []).filter((x) => x.status !== 'verified')) await sb().auth.mfa.unenroll({ factorId: f.id });
+  const { data, error } = await avecDelai(sb().auth.mfa.enroll({
+    factorType: 'totp', friendlyName: `Build Tracking Pro ${new Date().toISOString().slice(0, 16)}`, issuer: 'Build Tracking Pro',
+  }));
+  if (error) throw new Error('Configuration impossible pour le moment. Réessayez.');
+  return { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+
+/**
+ * Vérifie un code à 6 chiffres. En cas de succès, la session passe au niveau "aal2",
+ * la connexion est inscrite au journal de sécurité, et la messagerie peut démarrer.
+ */
+export async function verifierCode(factorId, code) {
+  // Le serveur exige que la demande et la vérification viennent de la MÊME adresse IP.
+  // Un téléphone qui passe du Wi-Fi à la 4G change d'adresse : on réessaie alors (3 fois au plus).
+  let error = null;
+  for (let essai = 0; essai < 3; essai++) {
+    ({ error } = await avecDelai(sb().auth.mfa.challengeAndVerify({ factorId, code: String(code).replace(/\s/g, '') })));
+    if (!error || error.code !== 'mfa_ip_address_mismatch') break;
+  }
+  if (error?.code === 'mfa_ip_address_mismatch') {
+    throw Object.assign(new Error('Réseau instable (adresse changeante). Ressaisissez le code'), { reseau: true });
+  }
+  if (error?.status === 429) throw new Error('Trop d\'essais : patientez une minute');
+  if (error) throw new Error('Code incorrect ou expiré. Utilisez le code affiché en ce moment');
+  await lireNiveau();
+  if (niveauAuth !== 'aal2') throw new Error('Vérification incomplète. Réessayez.');
+  sb().rpc('noter_connexion_concepteur', { p_appareil: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
+  annoncerConnexion();
+  return true;
+}
+
+/** Journal de sécurité des concepteurs (connexions, créations d'entreprises, réinitialisations) */
+export async function journalSecurite(limite = 40) {
+  const { data, error } = await avecDelai(sb().from('journal_securite').select('*').order('date', { ascending: false }).limit(limite));
+  if (error) throw new Error('Journal illisible');
+  return data || [];
 }

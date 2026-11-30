@@ -890,3 +890,80 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .ent-filiale::before { content: ""; position: absolute; left: -14px; top: -6px; bottom: 50%; width: 12px; border-left: 2px solid var(--filet-fort); border-bottom: 2px solid var(--filet-fort); border-bottom-left-radius: 8px; }
 .ent-filiale .ent-mono { background: var(--accent-doux); color: var(--accent); }
 .ent-suspendue { opacity: .55; }
+
+/* =====================================================================
+   Version 0.7 : double authentification des concepteurs + appels vocaux
+   ===================================================================== */
+
+/* ---------- Double authentification ---------- */
+.double-auth { text-align: left; }
+.etapes-mfa { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--texte-doux); font-size: .92rem; }
+.qr-mfa { display: grid; place-items: center; padding: 12px; background: #fff; border: 1px solid var(--filet); border-radius: var(--rayon); width: max-content; margin: 4px auto; animation: pop .35s ease-out; }
+.qr-mfa img { display: block; width: 180px; height: 180px; image-rendering: pixelated; }
+.secret-mfa summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.secret-mfa code { display: block; margin: 8px 0; padding: 10px; border-radius: var(--rayon-petit); background: var(--surface-2); font-size: .95rem; letter-spacing: .08em; word-break: break-all; }
+.saisie-otp { font-size: 1.6rem !important; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700 !important; }
+.aide-centre { text-align: center; display: flex; gap: 6px; justify-content: center; align-items: center; }
+.secoue { animation: secoue .4s ease-in-out; }
+@keyframes secoue { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+
+/* ---------- Sécurité de l'espace concepteurs ---------- */
+.liste-concepteurs { display: grid; gap: 2px; }
+.journal-securite { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 360px; overflow: auto; }
+.journal-securite li { display: grid; gap: 2px; padding: 8px 10px 8px 14px; border-left: 3px solid var(--filet-fort); border-radius: 0 8px 8px 0; font-size: .9rem; }
+.journal-securite li:hover { background: var(--surface-2); }
+.journal-securite .js-date { font-size: .78rem; color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.journal-securite .js-connexion { border-left-color: var(--ok); }
+.journal-securite .js-reinit_mfa, .journal-securite .js-suspendre_entreprise { border-left-color: var(--critique); }
+.journal-securite .js-reinit_dg { border-left-color: var(--attention-jauge); }
+
+/* ---------- Bouton d'appel (en-tête de conversation) ---------- */
+.fil-entete .btn-appel { margin-left: auto; color: var(--ok); }
+.fil-entete .btn-appel:hover { background: var(--ok-fond); }
+
+/* ---------- Trace d'appel dans la conversation ---------- */
+.piece-appel { display: flex; align-items: center; gap: 10px; min-width: 170px; padding: 4px 2px; }
+.piece-appel .element-texte { display: grid; }
+.piece-appel small { color: var(--texte-doux); font-variant-numeric: tabular-nums; }
+.piece-appel-icone { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--ok-fond); color: var(--ok); flex: none; }
+.appel-manque .piece-appel-icone, .appel-refuse .piece-appel-icone { background: var(--critique-fond); color: var(--critique); }
+
+/* ---------- Écran d'appel (par-dessus l'application) ---------- */
+.appel-ecran { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px;
+  background: radial-gradient(circle at 50% 30%, rgba(30, 50, 80, .92), rgba(8, 14, 24, .97)); color: #fff;
+  animation: appelEntree .3s ease-out; }
+.appel-ecran.appel-sortie { animation: appelSortie .28s ease-in forwards; }
+@keyframes appelEntree { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes appelSortie { to { opacity: 0; transform: scale(.97); } }
+.appel-carte { display: grid; justify-items: center; gap: 6px; text-align: center; width: min(360px, 100%); }
+.appel-avatar { position: relative; display: grid; place-items: center; width: 168px; height: 168px; margin-bottom: 18px; }
+.avatar-appel { width: 104px !important; height: 104px !important; font-size: 2.2rem !important; background: var(--accent) !important; color: var(--accent-texte) !important; position: relative; z-index: 1; box-shadow: 0 8px 30px rgba(0, 0, 0, .35); }
+/* Ondes concentriques pendant la sonnerie */
+.appel-onde { position: absolute; inset: 32px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; }
+.appel-ecran[data-etat="entrant"] .appel-onde, .appel-ecran[data-etat="sortant"] .appel-onde { animation: onde-appel 2.4s ease-out infinite; }
+.appel-onde:nth-child(2) { animation-delay: .8s !important; }
+.appel-onde:nth-child(3) { animation-delay: 1.6s !important; }
+@keyframes onde-appel { from { transform: scale(1); opacity: .7; } to { transform: scale(1.75); opacity: 0; } }
+/* En ligne : l'avatar « respire » doucement */
+.appel-ecran[data-etat="en_ligne"] .avatar-appel { animation: respire 3s ease-in-out infinite; }
+@keyframes respire { 50% { transform: scale(1.04); box-shadow: 0 0 0 10px rgba(255, 255, 255, .06), 0 8px 30px rgba(0, 0, 0, .35); } }
+.appel-nom { font-size: 1.5rem; }
+.appel-fonction { opacity: .7; font-size: .95rem; }
+.appel-etat { margin-top: 6px; font-size: 1.05rem; font-variant-numeric: tabular-nums; opacity: .9; min-height: 1.5em; }
+.appel-ecran[data-etat="reconnexion"] .appel-etat { color: #ffd479; }
+.appel-ecran[data-etat="fin"] .appel-etat { font-weight: 700; }
+.appel-actions { display: flex; gap: 36px; margin-top: 34px; min-height: 72px; }
+.appel-btn { display: grid; place-items: center; width: 68px; height: 68px; border: 0; border-radius: 50%; cursor: pointer; color: #fff;
+  background: rgba(255, 255, 255, .14); transition: transform .15s, background .2s; }
+.appel-btn:hover { transform: scale(1.06); }
+.appel-btn:active { transform: scale(.94); }
+.appel-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.appel-raccrocher { background: #e03131; }
+.appel-decrocher { background: #2f9e44; animation: rebond-appel 1.2s ease-in-out infinite; }
+@keyframes rebond-appel { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-6px) rotate(-8deg); } 45% { transform: translateY(0) rotate(8deg); } }
+.appel-muet.actif { background: #fff; color: #0f1b2d; }
+.appel-note { margin-top: 26px; font-size: .78rem; opacity: .55; display: flex; gap: 6px; align-items: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .appel-onde, .appel-decrocher, .avatar-appel, .secoue, .qr-mfa { animation: none !important; }
+}

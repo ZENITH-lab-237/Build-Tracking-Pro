@@ -8,16 +8,40 @@
  *   - relier une entreprise à une maison mère, ou retirer ce lien ;
  *   - suspendre / réactiver une entreprise ;
  *   - redonner un mot de passe temporaire à son Directeur général.
+ * Section « Sécurité » (v0.7) : journal des connexions et actions des concepteurs, et
+ * réinitialisation de la double authentification d'un collègue (téléphone perdu).
  * Relier des entreprises crée automatiquement la discussion « Direction du groupe »
  * (DG, DAF et directeurs techniques de la maison mère et des filiales).
  */
 
 import * as ec from '../entreprises-clientes.js';
-import { estConnecte } from '../serveur.js';
+import { estConnecte, journalSecurite } from '../serveur.js';
+import { utilisateurCourant } from '../auth.js';
 import { icone } from '../icones.js';
 import { formulaire, confirmer, information } from '../ui.js';
 import { esc, dateHeureFr, dateFr, toast, pastille, nombre, $$ } from '../utils.js';
 import { rafraichir, etatVide } from '../app.js';
+
+/** Libellés lisibles des événements du journal de sécurité */
+const LIBELLES_JOURNAL = {
+  connexion: 'connexion (double authentification)',
+  creer_entreprise: 'création d\'entreprise',
+  lier_filiale: 'lien de filiale',
+  suspendre_entreprise: 'entreprise suspendue',
+  reactiver_entreprise: 'entreprise réactivée',
+  reinit_dg: 'nouvel accès DG',
+  reinit_mfa: 'double authentification réinitialisée',
+  creer_compte: 'nouveau compte concepteur',
+};
+
+/** Résume l'appareil (navigateur, système, adresse IP) à partir de sa description technique */
+function resumerAppareil(texte) {
+  const systeme = /Android/i.test(texte) ? 'Android' : /iPhone|iPad/i.test(texte) ? 'iPhone' : /Windows/i.test(texte) ? 'Windows'
+    : /Mac OS/i.test(texte) ? 'Mac' : /Linux/i.test(texte) ? 'Linux' : 'appareil inconnu';
+  const navigateur = /Edg\//.test(texte) ? 'Edge' : /Chrome\//.test(texte) ? 'Chrome' : /Firefox\//.test(texte) ? 'Firefox' : /Safari\//.test(texte) ? 'Safari' : '';
+  const ip = texte.match(/^(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]+)/i)?.[1];
+  return [navigateur, systeme, ip ? `IP ${ip}` : ''].filter(Boolean).join(' · ');
+}
 
 /** Monogramme d'une entreprise (initiales du sigle) */
 const mono = (sigle) => esc(String(sigle || '?').split(/\s+/).map((m) => m[0]).join('').slice(0, 3).toUpperCase());
@@ -27,8 +51,12 @@ export async function afficher(conteneur) {
     conteneur.innerHTML = etatVide('horsLigne', 'Connexion au serveur nécessaire', 'La gestion des entreprises clientes se fait en ligne. Vérifiez le réseau puis rechargez.');
     return;
   }
-  let toutes;
-  try { toutes = await ec.listerEntreprises(); } catch (err) {
+  let toutes; let journal = []; let concepteurs = [];
+  try {
+    [toutes, journal, concepteurs] = await Promise.all([
+      ec.listerEntreprises(), journalSecurite(25).catch(() => []), ec.listerConcepteurs().catch(() => []),
+    ]);
+  } catch (err) {
     conteneur.innerHTML = etatVide('critique', 'Lecture impossible', esc(err.message));
     return;
   }
@@ -78,6 +106,33 @@ export async function afficher(conteneur) {
         </article>`).join('') || etatVide('entreprise', 'Aucune entreprise cliente', 'Créez la première avec « Nouvelle entreprise ».')}
     </div>
 
+    <h3 class="section-titre">${icone('bouclier', 18)} Sécurité de l'espace concepteurs</h3>
+    <div class="grille-formulaire">
+      <section class="carte">
+        <h3>Concepteurs</h3>
+        <p class="aide">Connexion : mot de passe + code à 6 chiffres (double authentification), en ligne uniquement.
+          Déconnexion automatique après 10 minutes sans activité.</p>
+        <div class="liste-concepteurs">
+          ${concepteurs.map((c) => `
+            <div class="ent-ligne" data-concepteur="${esc(c.local_id)}">
+              <span class="ent-mono">${esc(c.identifiant.slice(0, 3).toUpperCase())}</span>
+              <div class="element-texte"><strong>${esc(c.nom)}</strong><span class="meta"><code>${esc(c.identifiant)}</code>${c.local_id === utilisateurCourant()?.id ? ' · vous' : ''}</span></div>
+              ${c.local_id === utilisateurCourant()?.id ? '' : `<button type="button" class="btn btn-fantome btn-petit" data-reinit-mfa>${icone('synchro', 16)}Réinitialiser sa double authentification</button>`}
+            </div>`).join('')}
+        </div>
+      </section>
+      <section class="carte">
+        <h3>Journal de sécurité</h3>
+        ${journal.length ? `<ul class="journal-securite">
+          ${journal.map((j) => `<li class="js-${esc(j.evenement)}">
+            <span class="js-date">${dateHeureFr(j.date)}</span>
+            <span><strong>${esc(j.identifiant)}</strong> · ${esc(LIBELLES_JOURNAL[j.evenement] || j.evenement)}${j.detail && j.evenement !== 'connexion' ? ` — ${esc(j.detail)}` : ''}</span>
+            ${j.appareil ? `<span class="meta">${esc(resumerAppareil(j.appareil))}</span>` : ''}
+          </li>`).join('')}
+        </ul>` : '<p class="aide">Aucun événement pour l\'instant.</p>'}
+      </section>
+    </div>
+
     <div class="bandeau-info">
       ${icone('info', 18)}
       <span>Pour régler le logo ou les couleurs d'une entreprise : sur l'écran de connexion, saisissez <strong>son code</strong>,
@@ -121,6 +176,17 @@ export async function afficher(conteneur) {
     });
     rafraichir();
   });
+
+  /* ---------- Réinitialiser la double authentification d'un collègue ---------- */
+  $$('[data-reinit-mfa]', conteneur).forEach((b) => b.addEventListener('click', async () => {
+    const c = concepteurs.find((x) => x.local_id === b.closest('[data-concepteur]').dataset.concepteur);
+    if (!await confirmer(`Réinitialiser la double authentification de ${c.nom} ? À sa prochaine connexion, il devra scanner un nouveau QR code. À faire seulement si son téléphone est perdu ou changé, après avoir vérifié son identité par un autre moyen (appel, en personne).`, { ok: 'Réinitialiser', danger: true })) return;
+    try {
+      await ec.reinitialiserDoubleAuth(c.local_id);
+      toast('Double authentification réinitialisée', 'info');
+      rafraichir();
+    } catch (err) { toast(err.message, 'erreur'); }
+  }));
 
   /* ---------- Gérer une entreprise ---------- */
   $$('[data-gerer]', conteneur).forEach((b) => b.addEventListener('click', async () => {
