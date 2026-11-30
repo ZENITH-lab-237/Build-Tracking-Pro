@@ -6,7 +6,9 @@
  *     "empreinte" : PBKDF2-SHA256 (100 000 itérations) avec un sel aléatoire par compte.
  *     À la connexion, on recalcule l'empreinte du mot de passe saisi et on compare.
  *   - Après 5 échecs, le compte est bloqué 5 minutes (contre les essais au hasard).
- *   - La session est déconnectée après 30 minutes sans activité.
+ *   - La session est déconnectée après 30 minutes sans activité (10 minutes pour les concepteurs).
+ *   - Comptes CONCEPTEURS (v0.7) : connexion EN LIGNE obligatoire + double authentification
+ *     (code à 6 chiffres d'une application d'authentification), voir serveur.js.
  *
  * ⚠️ LIMITE DU PROTOTYPE : tout se passe dans le navigateur. Une personne qui maîtrise
  * les outils de développement peut contourner ces contrôles sur SON propre appareil.
@@ -40,6 +42,7 @@ export const ROLES = {
   responsable_materiel: { libelle: 'Responsable du matériel', pole: 'Logistique' },
   equipe:               { libelle: 'Équipe de chantier', pole: 'Production' },
   developpeur:          { libelle: 'Maintenance (développeurs)', pole: 'Technique' },
+  concepteur:           { libelle: 'Concepteur de l\'application', pole: 'Concepteurs' },
 };
 
 /**
@@ -54,7 +57,7 @@ const DROITS = {
   voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
   voirMarges:         ['dg', 'daf', 'comptable'],             // marges et montant du marché : sensibles
   voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
-  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur'],
+  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
   exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
   // Chantiers et budget
   creerChantier:      ['dg', 'directeur_technique'],
@@ -76,9 +79,10 @@ const DROITS = {
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
   // Administration et maintenance
-  gererComptes:       ['dg', 'developpeur'],
+  gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
-  maintenance:        ['developpeur'],                          // console technique
+  maintenance:        ['developpeur', 'concepteur'],            // console technique
+  gererPlateforme:    ['concepteur'],                           // créer et relier les entreprises clientes (concepteurs SEULEMENT)
 };
 
 /**
@@ -98,6 +102,10 @@ export const ITERATIONS_PBKDF2 = 100_000;      // doit rester identique au scrip
 const MAX_ECHECS = 5;                           // tentatives avant blocage
 const DUREE_BLOCAGE_MS = 5 * 60 * 1000;         // 5 minutes
 const DELAI_INACTIVITE_MS = 30 * 60 * 1000;     // déconnexion automatique après 30 min
+const DELAI_INACTIVITE_CONCEPTEUR_MS = 10 * 60 * 1000; // 10 min pour les concepteurs (comptes les plus sensibles)
+/** Délai d'inactivité avant déconnexion, selon le compte */
+const delaiInactivite = (u) => (u?.role === 'concepteur' ? DELAI_INACTIVITE_CONCEPTEUR_MS : DELAI_INACTIVITE_MS);
+const MESSAGE_CONCEPTEUR_HORS_LIGNE = 'Les comptes concepteurs se connectent uniquement en ligne (double authentification). Vérifiez le réseau.';
 const LONGUEUR_MIN_MDP = 10;
 
 // La session est propre à chaque entreprise (une connexion à DEMO n'ouvre pas SCCP)
@@ -107,6 +115,14 @@ let utilisateur = null; // utilisateur connecté (gardé en mémoire)
 /* ------------------------------------------------------------------ */
 /* Droits                                                              */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Vrai si l'utilisateur connecté doit encore saisir son code de double authentification
+ * (comptes concepteurs). Le routeur affiche alors l'écran du code avant tout autre écran.
+ */
+export function doubleAuthRequise(u = utilisateur) {
+  return Boolean(u && u.role === 'concepteur' && !serveur.doubleAuthFaite());
+}
 
 /** Renvoie l'utilisateur connecté, ou null */
 export function utilisateurCourant() {
@@ -272,6 +288,13 @@ export async function connecter(identifiant, motDePasse) {
       : `${messageGenerique} (${MAX_ECHECS - echecs} essai(s) restant(s))`);
   }
 
+  // Concepteur : la connexion au serveur est OBLIGATOIRE (pas d'accès hors ligne à l'espace
+  // concepteurs). Le code de double authentification est demandé à l'écran suivant.
+  if (u.role === 'concepteur' && !serveur.sessionOuverte()) {
+    const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (!p || !p.actif) { await tracerConnexion(u, false, id); throw new Error(MESSAGE_CONCEPTEUR_HORS_LIGNE); }
+  }
+
   // Succès : jeton de session aléatoire (empêche de "se connecter" en tapant juste un id)
   const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
   utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
@@ -320,10 +343,12 @@ export async function restaurerSession() {
     if (!session) return null;
     const u = await db.lire('utilisateurs', session.id);
     const valide = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '')
-      && Date.now() - session.derniereActivite < DELAI_INACTIVITE_MS;
+      && Date.now() - session.derniereActivite < delaiInactivite(u);
     if (!valide) { localStorage.removeItem(cleSession()); return null; }
+    const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
+    // Concepteur : sans session serveur valide, pas de reprise (nouvelle connexion en ligne obligatoire)
+    if (u.role === 'concepteur' && !p) { localStorage.removeItem(cleSession()); await serveur.deconnecter(); return null; }
     utilisateur = u;
-    await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     return u;
   } catch {
     localStorage.removeItem(cleSession());
@@ -372,9 +397,9 @@ export function surveillerInactivite(surExpiration) {
   // Vérification toutes les minutes
   setInterval(async () => {
     const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
-    if (utilisateur && session && Date.now() - session.derniereActivite > DELAI_INACTIVITE_MS) {
+    if (utilisateur && session && Date.now() - session.derniereActivite > delaiInactivite(utilisateur)) {
       await deconnecter();
       surExpiration();
     }
-  }, 60 * 1000);
+  }, 30 * 1000);
 }

@@ -1,0 +1,420 @@
+/**
+ * appels.js — Appels VOCAUX dans la messagerie (version 0.7).
+ *
+ * Principe :
+ *   - l'audio passe DIRECTEMENT d'un téléphone à l'autre (technologie WebRTC, chiffrée de bout
+ *     en bout par le navigateur : le serveur n'entend jamais la conversation) ;
+ *   - le serveur Supabase sert seulement à « faire sonner » et à échanger les informations
+ *     techniques de connexion (la "signalisation") ;
+ *   - les règles sont celles des messages : on ne peut appeler que quelqu'un à qui l'on peut
+ *     écrire (ex. un ouvrier ne peut pas appeler le DG). C'est le SERVEUR qui le vérifie
+ *     (fonction lancer_appel), pas seulement l'écran ;
+ *   - chaque appel laisse une trace dans la conversation : « Appel vocal · 2:14 »,
+ *     « Appel manqué », « Appel refusé ».
+ *
+ * Déroulement d'un appel (A appelle B) :
+ *   1. A : rpc lancer_appel  -> une ligne "appels" (statut "sonne") est créée ;
+ *   2. B : la reçoit en temps réel -> écran d'appel entrant + sonnerie + vibration ;
+ *   3. B accepte : rpc repondre_appel -> rejoint le canal privé "appel:<id>" et envoie « pret » ;
+ *   4. A envoie son « offre » WebRTC, B répond ; les « candidats ICE » (chemins réseau) s'échangent ;
+ *   5. l'audio circule ; celui qui raccroche envoie « fin » et appelle rpc terminer_appel.
+ *   Sans réponse au bout de 35 secondes, l'appel est noté « manqué ».
+ *
+ * Limite connue : sans serveur relais (TURN), certains réseaux mobiles très fermés empêchent la
+ * connexion directe. Un serveur TURN peut être ajouté dans SERVEURS_ICE ci-dessous.
+ */
+
+import { sb, estConnecte } from './serveur.js';
+import { profilParUuid } from './messagerie-serveur.js';
+import { icone } from './icones.js';
+import { esc, toast, initiales } from './utils.js';
+
+/** Serveurs qui aident les deux téléphones à se trouver sur Internet (STUN gratuits de Google) */
+const SERVEURS_ICE = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  // Exemple de relais TURN (à louer ou héberger) pour les réseaux mobiles difficiles :
+  // { urls: 'turn:turn.exemple.com:3478', username: '...', credential: '...' },
+];
+const DUREE_SONNERIE_MS = 35_000;   // au-delà : appel manqué
+const DELAI_COUPURE_MS = 12_000;    // connexion perdue depuis 12 s : on raccroche
+
+let monUuid = null;
+let ecoute = null;     // canal temps réel qui surveille les appels qui me concernent
+let appel = null;      // l'appel en cours (un seul à la fois), voir creerEtat()
+
+/* ------------------------------------------------------------------ */
+/* Démarrage : écoute des appels entrants                              */
+/* ------------------------------------------------------------------ */
+
+/** À appeler une fois au démarrage de l'application */
+export function demarrerAppels() {
+  window.addEventListener('btp:serveur-connecte', brancher);
+  window.addEventListener('btp:serveur-deconnecte', debrancher);
+  // Fermeture de la page pendant un appel : on prévient l'autre personne
+  window.addEventListener('pagehide', () => { if (appel) raccrocher({ silencieux: true }); });
+  brancher();
+}
+
+async function brancher() {
+  if (!estConnecte()) return;
+  const { data } = await sb().auth.getSession();
+  const uid = data.session?.user?.id;
+  if (!uid || (ecoute && uid === monUuid)) return;
+  debrancher();
+  monUuid = uid;
+  // Changements sur les appels où je suis appelé OU appelant (les règles du serveur filtrent aussi)
+  ecoute = sb().channel(`appels-${uid}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'appels', filter: `appele=eq.${uid}` }, (e) => surChangement(e.new))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'appels', filter: `appelant=eq.${uid}` }, (e) => surChangement(e.new))
+    .subscribe();
+  // Un appel sonnait déjà à l'ouverture de l'application ?
+  const { data: enCours } = await sb().from('appels').select('*').eq('appele', uid).eq('statut', 'sonne')
+    .gt('cree_le', new Date(Date.now() - DUREE_SONNERIE_MS).toISOString()).limit(1);
+  if (enCours?.[0]) surChangement(enCours[0]);
+}
+
+function debrancher() {
+  if (appel) raccrocher({ silencieux: true });
+  if (ecoute) sb()?.removeChannel(ecoute);
+  ecoute = null;
+  monUuid = null;
+}
+
+/** Les appels sont possibles : serveur connecté et navigateur compatible */
+export const appelsDisponibles = () => estConnecte() && Boolean(window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia);
+
+/** Un appel est-il en cours ? (pour griser le bouton d'appel) */
+export const appelEnCours = () => Boolean(appel);
+
+/** Réagit à un changement d'état d'un appel (reçu en temps réel) */
+async function surChangement(a) {
+  if (!a?.id) return;
+  // Nouvel appel entrant
+  if (a.appele === monUuid && a.statut === 'sonne' && !appel) {
+    if (Date.now() - new Date(a.cree_le).getTime() > DUREE_SONNERIE_MS) return; // trop ancien
+    const p = await profilParUuid(a.appelant);
+    appel = creerEtat(a.id, 'appele', { nom: p?.nom || 'Appel entrant', fonction: p?.fonction || '' });
+    afficherEcran('entrant');
+    demarrerSonnerie('entrant');
+    appel.minuteries.push(setTimeout(() => { if (appel?.etat === 'entrant') finir('Appel manqué'); }, DUREE_SONNERIE_MS));
+    return;
+  }
+  if (!appel || a.id !== appel.id) return;
+  // L'autre personne a refusé, ou l'appel a été arrêté ailleurs
+  if (a.statut === 'refuse') finir('Appel refusé');
+  else if (a.statut === 'manque') finir(appel.role === 'appelant' ? 'Sans réponse' : 'Appel manqué');
+  else if (a.statut === 'termine') finir('Appel terminé');
+  else if (a.statut === 'en_cours' && appel.role === 'appelant' && appel.etat === 'sortant') {
+    arreterSonnerie();
+    majEtat('connexion');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lancer / accepter / refuser / raccrocher                            */
+/* ------------------------------------------------------------------ */
+
+/** État d'un appel */
+function creerEtat(id, role, autre) {
+  return { id, role, autre, etat: '', pc: null, canal: null, flux: null, debut: 0, muet: false, minuteries: [], candidatsEnAttente: [] };
+}
+
+/**
+ * Appelle l'autre personne d'une conversation DIRECTE.
+ *   conversationId : identifiant de la conversation (serveur)
+ *   autre          : { nom, fonction } pour l'affichage
+ */
+export async function lancerAppel(conversationId, autre) {
+  if (appel) return toast('Un appel est déjà en cours', 'info');
+  if (!appelsDisponibles()) return toast('Appel impossible : connexion au serveur nécessaire', 'erreur');
+  const flux = await ouvrirMicro();
+  if (!flux) return;
+  const { data: id, error } = await sb().rpc('lancer_appel', { p_conversation: conversationId });
+  if (error || !id) {
+    flux.getTracks().forEach((t) => t.stop());
+    return toast(error?.code === 'P0001' ? error.message : 'Appel non autorisé ou serveur injoignable', 'erreur');
+  }
+  appel = creerEtat(id, 'appelant', autre);
+  appel.flux = flux;
+  afficherEcran('sortant');
+  demarrerSonnerie('sortant');
+  rejoindreCanal();
+  // Personne ne répond : appel manqué
+  appel.minuteries.push(setTimeout(() => { if (appel?.etat === 'sortant') raccrocher(); }, DUREE_SONNERIE_MS));
+}
+
+/** L'appelé décroche */
+async function accepter() {
+  if (!appel || appel.etat !== 'entrant') return;
+  arreterSonnerie();
+  majEtat('connexion');
+  appel.flux = await ouvrirMicro();
+  if (!appel) return;
+  if (!appel.flux) { await sb().rpc('repondre_appel', { p_appel: appel.id, p_accepte: false }); finir('Micro indisponible'); return; }
+  const { error } = await sb().rpc('repondre_appel', { p_appel: appel.id, p_accepte: true });
+  if (error) { finir('Appel terminé'); return; }
+  // Une fois dans le canal, on prévient l'appelant qu'on est prêt à recevoir son offre
+  rejoindreCanal(() => envoyerSignal('pret', {}));
+}
+
+/** L'appelé refuse */
+async function refuser() {
+  if (!appel) return;
+  const id = appel.id;
+  finir('Appel refusé');
+  await sb().rpc('repondre_appel', { p_appel: id, p_accepte: false });
+}
+
+/** Raccrocher (ou annuler un appel qui sonne). "silencieux" : sans écran de fin */
+export async function raccrocher({ silencieux = false } = {}) {
+  if (!appel) return;
+  const id = appel.id;
+  envoyerSignal('fin', {});
+  const duree = appel.debut ? Math.round((Date.now() - appel.debut) / 1000) : 0;
+  finir(appel.etat === 'sortant' ? 'Appel annulé' : `Appel terminé${duree ? ` · ${formatDuree(duree)}` : ''}`, { silencieux });
+  await sb().rpc('terminer_appel', { p_appel: id }); // trace dans la conversation
+}
+
+/** Fin de l'appel côté appareil : on libère le micro, la connexion et l'écran */
+function finir(message, { silencieux = false } = {}) {
+  if (!appel) return;
+  const a = appel;
+  appel = null;
+  arreterSonnerie();
+  a.minuteries.forEach(clearTimeout);
+  clearInterval(a.chrono);
+  a.flux?.getTracks().forEach((t) => t.stop());
+  try { a.pc?.close(); } catch { /* déjà fermée */ }
+  if (a.canal) sb().removeChannel(a.canal);
+  document.getElementById('audio-appel')?.remove();
+  navigator.vibrate?.(0);
+  const ecran = document.getElementById('appel-ecran');
+  if (!ecran) return;
+  if (silencieux) { ecran.remove(); return; }
+  ecran.dataset.etat = 'fin';
+  ecran.querySelector('#appel-etat').textContent = message;
+  ecran.querySelector('.appel-actions').innerHTML = '';
+  setTimeout(() => { ecran.classList.add('appel-sortie'); setTimeout(() => ecran.remove(), 280); }, 1400);
+}
+
+/** Demande l'accès au micro (avec réduction d'écho et de bruit : utile sur les chantiers) */
+async function ouvrirMicro() {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    toast('Micro refusé : autorisez le micro pour cette application dans le navigateur.', 'erreur');
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Signalisation : canal privé "appel:<id>" (seuls les 2 interlocuteurs */
+/* y ont accès, règle vérifiée par le serveur)                         */
+/* ------------------------------------------------------------------ */
+
+function rejoindreCanal(quandPret) {
+  const a = appel;
+  a.canal = sb().channel(`appel:${a.id}`, { config: { private: true, broadcast: { self: false } } })
+    .on('broadcast', { event: 'signal' }, ({ payload }) => surSignal(a, payload))
+    .subscribe((statut) => {
+      if (statut === 'SUBSCRIBED') quandPret?.();
+      if ((statut === 'CHANNEL_ERROR' || statut === 'TIMED_OUT') && appel === a) {
+        toast('Connexion de l\'appel impossible', 'erreur');
+        raccrocher();
+      }
+    });
+}
+
+function envoyerSignal(type, donnees) {
+  appel?.canal?.send({ type: 'broadcast', event: 'signal', payload: { type, ...donnees } });
+}
+
+async function surSignal(a, s) {
+  if (appel !== a) return; // message d'un ancien appel
+  try {
+    if (s.type === 'pret' && a.role === 'appelant') {
+      // L'appelé a décroché et nous écoute : on lui envoie notre « offre »
+      const pc = creerConnexion(a);
+      await pc.setLocalDescription(await pc.createOffer());
+      envoyerSignal('offre', { sdp: pc.localDescription.toJSON() });
+    } else if (s.type === 'offre' && a.role === 'appele') {
+      const pc = creerConnexion(a);
+      await pc.setRemoteDescription(s.sdp);
+      await ajouterCandidatsEnAttente(a);
+      await pc.setLocalDescription(await pc.createAnswer());
+      envoyerSignal('reponse', { sdp: pc.localDescription.toJSON() });
+    } else if (s.type === 'reponse' && a.pc) {
+      await a.pc.setRemoteDescription(s.sdp);
+      await ajouterCandidatsEnAttente(a);
+    } else if (s.type === 'ice' && s.candidat) {
+      // Un chemin réseau peut arriver avant l'offre : on le garde de côté
+      if (a.pc?.remoteDescription) await a.pc.addIceCandidate(s.candidat);
+      else a.candidatsEnAttente.push(s.candidat);
+    } else if (s.type === 'fin') {
+      const duree = a.debut ? Math.round((Date.now() - a.debut) / 1000) : 0;
+      finir(`Appel terminé${duree ? ` · ${formatDuree(duree)}` : ''}`);
+    }
+  } catch (err) {
+    console.warn('Signal d\'appel non traité', err);
+  }
+}
+
+async function ajouterCandidatsEnAttente(a) {
+  for (const c of a.candidatsEnAttente.splice(0)) await a.pc.addIceCandidate(c).catch(() => {});
+}
+
+/** Connexion audio directe entre les deux appareils */
+function creerConnexion(a) {
+  const pc = new RTCPeerConnection({ iceServers: SERVEURS_ICE });
+  a.pc = pc;
+  a.flux.getTracks().forEach((t) => pc.addTrack(t, a.flux));
+  pc.onicecandidate = (e) => { if (e.candidate) envoyerSignal('ice', { candidat: e.candidate.toJSON() }); };
+  // Son de l'autre personne
+  pc.ontrack = (e) => {
+    let audio = document.getElementById('audio-appel');
+    if (!audio) {
+      audio = Object.assign(document.createElement('audio'), { id: 'audio-appel', autoplay: true });
+      audio.setAttribute('playsinline', '');
+      document.body.append(audio);
+    }
+    audio.srcObject = e.streams[0];
+    audio.play().catch(() => {});
+  };
+  let coupure = null;
+  pc.onconnectionstatechange = () => {
+    if (appel !== a) return;
+    if (pc.connectionState === 'connected') {
+      clearTimeout(coupure);
+      if (!a.debut) demarrerChrono(a);
+      majEtat('en_ligne');
+    } else if (pc.connectionState === 'disconnected') {
+      majEtat('reconnexion');
+      coupure = setTimeout(() => { if (appel === a) raccrocher(); }, DELAI_COUPURE_MS);
+    } else if (pc.connectionState === 'failed') {
+      toast('Connexion audio impossible sur ce réseau', 'erreur');
+      raccrocher();
+    }
+  };
+  return pc;
+}
+
+/* ------------------------------------------------------------------ */
+/* Écran d'appel (par-dessus l'application)                            */
+/* ------------------------------------------------------------------ */
+
+const TEXTES_ETAT = {
+  sortant: 'Appel en cours…',
+  entrant: 'Appel vocal entrant',
+  connexion: 'Connexion…',
+  reconnexion: 'Réseau faible, reconnexion…',
+  en_ligne: '0:00',
+};
+
+function afficherEcran(etat) {
+  document.getElementById('appel-ecran')?.remove();
+  const a = appel;
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="appel-ecran" id="appel-ecran" role="dialog" aria-modal="true" aria-label="Appel vocal avec ${esc(a.autre.nom)}">
+      <div class="appel-carte">
+        <div class="appel-avatar">
+          <span class="appel-onde"></span><span class="appel-onde"></span><span class="appel-onde"></span>
+          <span class="avatar avatar-appel">${esc(initiales(a.autre.nom))}</span>
+        </div>
+        <strong class="appel-nom">${esc(a.autre.nom)}</strong>
+        <span class="appel-fonction">${esc(a.autre.fonction || '')}</span>
+        <span class="appel-etat" id="appel-etat" aria-live="polite"></span>
+        <div class="appel-actions"></div>
+        <p class="appel-note">${icone('cadenas', 12)} Audio chiffré, de téléphone à téléphone</p>
+      </div>
+    </div>`);
+  majEtat(etat);
+}
+
+/** Change l'état affiché et les boutons disponibles */
+function majEtat(etat) {
+  if (!appel) return;
+  appel.etat = etat;
+  const ecran = document.getElementById('appel-ecran');
+  if (!ecran) return;
+  ecran.dataset.etat = etat;
+  if (etat !== 'en_ligne') ecran.querySelector('#appel-etat').textContent = TEXTES_ETAT[etat];
+  const boutonRaccrocher = `<button type="button" class="appel-btn appel-raccrocher" data-action="raccrocher" aria-label="Raccrocher">${icone('raccrocher', 28)}</button>`;
+  const boutonMuet = `<button type="button" class="appel-btn appel-muet ${appel.muet ? 'actif' : ''}" data-action="muet" aria-pressed="${appel.muet}" aria-label="Couper le micro">${icone(appel.muet ? 'microCoupe' : 'micro', 24)}</button>`;
+  const actions = ecran.querySelector('.appel-actions');
+  actions.innerHTML = etat === 'entrant'
+    ? `<button type="button" class="appel-btn appel-raccrocher" data-action="refuser" aria-label="Refuser">${icone('raccrocher', 28)}</button>
+       <button type="button" class="appel-btn appel-decrocher" data-action="accepter" aria-label="Accepter">${icone('telephone', 28)}</button>`
+    : etat === 'sortant' ? boutonRaccrocher : boutonMuet + boutonRaccrocher;
+  actions.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => {
+    const action = b.dataset.action;
+    if (action === 'accepter') accepter();
+    else if (action === 'refuser') refuser();
+    else if (action === 'raccrocher') raccrocher();
+    else if (action === 'muet') basculerMuet();
+  }));
+}
+
+function basculerMuet() {
+  if (!appel?.flux) return;
+  appel.muet = !appel.muet;
+  appel.flux.getAudioTracks().forEach((t) => { t.enabled = !appel.muet; });
+  majEtat(appel.etat);
+  toast(appel.muet ? 'Micro coupé' : 'Micro activé', 'info');
+}
+
+function demarrerChrono(a) {
+  a.debut = Date.now();
+  const maj = () => {
+    const el = document.querySelector('#appel-ecran[data-etat="en_ligne"] #appel-etat');
+    if (el) el.textContent = formatDuree(Math.round((Date.now() - a.debut) / 1000));
+  };
+  maj();
+  a.chrono = setInterval(maj, 1000);
+}
+
+const formatDuree = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/* ------------------------------------------------------------------ */
+/* Sonnerie (générée par le navigateur : aucun fichier son à télécharger) */
+/* ------------------------------------------------------------------ */
+let sonnerie = null;
+
+function demarrerSonnerie(type) {
+  arreterSonnerie();
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const volume = ctx.createGain();
+    volume.gain.value = 0;
+    volume.connect(ctx.destination);
+    // Deux notes mélangées : sonnerie « ding-dong » (entrant) ou tonalité d'attente (sortant)
+    const notes = (type === 'entrant' ? [784, 988] : [440, 480]).map((f) => {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      o.connect(volume);
+      o.start();
+      return o;
+    });
+    const fort = type === 'entrant' ? 0.16 : 0.06;
+    const cycle = () => {
+      const t = ctx.currentTime;
+      volume.gain.setValueAtTime(fort, t);
+      volume.gain.setValueAtTime(0, t + (type === 'entrant' ? 0.4 : 1.2));
+      if (type === 'entrant') { volume.gain.setValueAtTime(fort, t + 0.6); volume.gain.setValueAtTime(0, t + 1); }
+      if (type === 'entrant') navigator.vibrate?.([400, 200, 400]);
+    };
+    cycle();
+    sonnerie = { ctx, notes, minuterie: setInterval(cycle, type === 'entrant' ? 2500 : 4000) };
+  } catch {
+    // Son bloqué par le navigateur (aucune interaction récente) : la vibration et l'écran suffisent
+    if (type === 'entrant') navigator.vibrate?.([400, 200, 400, 200, 400]);
+  }
+}
+
+function arreterSonnerie() {
+  if (!sonnerie) return;
+  clearInterval(sonnerie.minuterie);
+  sonnerie.notes.forEach((o) => { try { o.stop(); } catch { /* déjà arrêtée */ } });
+  sonnerie.ctx.close().catch(() => {});
+  sonnerie = null;
+  navigator.vibrate?.(0);
+}

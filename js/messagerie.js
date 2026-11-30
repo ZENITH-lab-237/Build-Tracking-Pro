@@ -196,6 +196,7 @@ export function apercu(m) {
   if (m.texte) return m.texte;
   const p = m.pieces?.[0];
   if (!p) return '';
+  if (p.genre === 'appel') return p.statut === 'termine' ? 'Appel vocal' : p.statut === 'refuse' ? 'Appel refusé' : 'Appel manqué';
   if (p.genre === 'audio') return 'Message vocal';
   if (p.genre === 'image') return 'Photo';
   return `Document : ${p.nom}`;
@@ -207,7 +208,14 @@ export function apercu(m) {
 export const preparerGroupes = () => (modeServeur() ? distant.preparerGroupes() : preparerGroupesLocal());
 export const conversationDirecte = (moi, autre) => (modeServeur() ? distant.conversationDirecte(moi, autre) : conversationDirecteLocal(moi, autre));
 export const conversationsDe = (u) => (modeServeur() ? distant.conversationsDe(u) : conversationsDeLocal(u));
-export const messagesDe = (id) => (modeServeur() ? distant.messagesDe(id) : messagesDeLocal(id));
+export async function messagesDe(id, options = {}) {
+  if (modeServeur()) return distant.messagesDe(id, options);
+  const tous = await messagesDeLocal(id);
+  const limite = options.limite || 60;
+  const liste = tous.slice(-limite);
+  liste.plusAnciens = tous.length > limite;
+  return liste;
+}
 export const marquerLus = (id, u) => (modeServeur() ? distant.marquerLus(id, u) : marquerLusLocal(id, u));
 export const nombreNonLus = (u) => (modeServeur() ? distant.nombreNonLus(u) : nombreNonLusLocal(u));
 
@@ -247,3 +255,9 @@ export function demarrerMessagerieServeur() {
 }
 
 export const arreterMessagerieServeur = () => distant.arreterEcoute();
+
+/* Présence (qui est en ligne) et « en train d'écrire » : seulement avec le serveur */
+export const rejoindrePresence = (moi, rappel) => { if (modeServeur()) distant.rejoindrePresence(moi, rappel); };
+export const estEnLigne = (id) => modeServeur() && distant.estEnLigne(id);
+export const enTrainDEcrire = (conversationId) => (modeServeur() ? distant.enTrainDEcrire(conversationId) : []);
+export const signalerSaisie = (conversationId, moi) => { if (modeServeur()) distant.signalerSaisie(conversationId, moi); };

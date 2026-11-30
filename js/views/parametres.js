@@ -28,6 +28,7 @@ export async function afficher(conteneur) {
         <h2>${esc(u.nom)}</h2>
         <p class="meta">${esc(u.fonction || auth.ROLES[u.role]?.libelle)} · ${esc(entreprise().sigle)}</p>
         <p class="meta">Code entreprise : <code>${esc(codeCourant())}</code> · Identifiant : <code>${esc(u.identifiant)}</code>${u.mdpModifieLe ? ` · mot de passe changé le ${dateHeureFr(u.mdpModifieLe)}` : ''}</p>
+        ${u.role === 'concepteur' ? `<p class="meta">${icone('bouclier', 14)} Double authentification <strong>activée</strong> · déconnexion après 10 min d'inactivité</p>` : ''}
       </div>
       <div class="profil-actions">
         <button class="btn btn-secondaire" id="btn-mdp" type="button">${icone('cle', 18)}Changer mon mot de passe</button>

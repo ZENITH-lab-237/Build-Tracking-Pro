@@ -1,73 +1,90 @@
 /**
- * entreprises-clientes.js — Création d'une nouvelle entreprise cliente (réservé au vendeur).
+ * entreprises-clientes.js — Gestion des entreprises clientes (ESPACE CONCEPTEURS uniquement).
  *
- * Quand Build Tracking Pro est vendu à une nouvelle entreprise, le compte de maintenance :
- *   1. choisit un CODE entreprise (ex. "SCCP") et saisit son nom ;
- *   2. l'application crée une base vide pour cette entreprise, avec :
- *        - son profil (nom, sigle) — logo et couleur se règlent ensuite dans « Entreprise » ;
- *        - un compte Directeur général (identifiant "dg") avec un mot de passe TEMPORAIRE ;
- *        - une copie du compte de maintenance (même identifiant et mot de passe), pour le support ;
- *        - le catalogue d'articles de départ ;
- *   3. le Directeur général se connecte, change son mot de passe et crée les comptes de son équipe.
+ * Les concepteurs de Build Tracking Pro fonctionnent indépendamment de leurs clients :
+ * eux seuls créent les entreprises, les relient à leur maison mère (filiales),
+ * les suspendent ou les réactivent. Une entreprise cliente (y compris DEMO) ne peut pas le faire.
+ *
+ * Tout passe par le SERVEUR (fonction "gerer-comptes"), qui vérifie lui-même que la
+ * personne est un concepteur : un bouton caché dans l'application ne suffirait pas.
  */
 
-import * as db from './db.js';
-import * as plateforme from './plateforme.js';
-import { preparerMotDePasse, motDePasseTemporaire, utilisateurCourant, empreinte } from './auth.js';
-import * as serveur from './serveur.js';
-import { ENTREPRISE_DEFAUT, articles } from './seed.js';
+import { sb, gererComptes, estConnecte } from './serveur.js';
+import { motDePasseTemporaire, utilisateurCourant, empreinte } from './auth.js';
+import { normaliserCode, codeValide } from './plateforme.js';
+
+const exigerServeur = () => {
+  if (!estConnecte()) throw new Error('Connexion au serveur nécessaire pour gérer les entreprises clientes.');
+};
+
+/** Toutes les entreprises avec leurs chiffres (comptes, messages, dernière activité) */
+export async function listerEntreprises() {
+  exigerServeur();
+  const { data, error } = await sb().rpc('stats_entreprises');
+  if (error) throw new Error('Lecture des entreprises impossible.');
+  return data || [];
+}
 
 /**
- * Crée l'entreprise. Renvoie { code, identifiant, motDePasse } du Directeur général,
- * à transmettre en main propre (le mot de passe n'est affiché qu'une fois).
+ * Crée une entreprise cliente. Renvoie { code, identifiant, motDePasse } du Directeur général :
+ * à transmettre en main propre (affiché une seule fois, à changer à la première connexion).
+ *   parentCode : code de la maison mère si c'est une filiale (facultatif)
+ *   motDePasseConcepteur : redemandé pour créer l'accès "maintenance" des concepteurs dans l'entreprise
  */
-export async function creerEntrepriseCliente({ code, raisonSociale, sigle, ville, motDePasseMaintenance }) {
-  const c = plateforme.normaliserCode(code);
-  if (!plateforme.codeValide(c)) throw new Error('Code : 3 à 20 caractères (lettres, chiffres, tirets).');
-  if ((await plateforme.listerEntreprises()).some((e) => e.code === c)) throw new Error(`Le code « ${c} » existe déjà.`);
-  // Le mot de passe de maintenance est redemandé : il sert à créer le même accès dans la nouvelle entreprise
-  const dev = utilisateurCourant();
-  if (dev?.mdp && (await empreinte(motDePasseMaintenance || '', dev.mdp.sel, dev.mdp.iterations)) !== dev.mdp.hash) {
-    throw new Error('Mot de passe de maintenance incorrect.');
+export async function creerEntrepriseCliente({ code, raisonSociale, sigle, parentCode, motDePasseConcepteur }) {
+  exigerServeur();
+  const c = normaliserCode(code);
+  if (!codeValide(c)) throw new Error('Code : 3 à 20 caractères (lettres, chiffres, tirets).');
+  const moi = utilisateurCourant();
+  if (moi?.mdp && (await empreinte(motDePasseConcepteur || '', moi.mdp.sel, moi.mdp.iterations)) !== moi.mdp.hash) {
+    throw new Error('Votre mot de passe de concepteur est incorrect.');
   }
-
-  const maintenant = new Date().toISOString();
-  const createur = utilisateurCourant();
-  const commun = { creeLe: maintenant, creePar: createur?.id || 'systeme', modifieLe: maintenant, modifiePar: createur?.id || 'systeme' };
   const mdpDg = motDePasseTemporaire();
-
-  const comptes = [{
-    id: 'u_dg', identifiant: 'dg', nom: 'Directeur général', fonction: 'Directeur général', role: 'dg',
-    chantiers: [], actif: true, doitChangerMdp: true, mdp: await preparerMotDePasse(mdpDg), ...commun,
-  }];
-  // Copie du compte de maintenance du vendeur (sans sa session en cours)
-  if (createur?.role === 'developpeur') {
-    const { jetonSession, derniereConnexion, tentativesEchouees, bloqueJusqua, ...dev } = createur;
-    comptes.push({ ...dev, ...commun });
-  }
-
-  // Sur le serveur : l'entreprise, le compte du DG et l'accès de maintenance (le code marchera sur tous les téléphones)
-  let surServeur = false;
-  let avertissement = '';
-  if (serveur.estConnecte()) {
-    try {
-      await serveur.gererComptes('creer_entreprise', { entreprise: { code: c, raisonSociale, sigle }, motDePasseDg: mdpDg, motDePasseMaintenance });
-      surServeur = true;
-    } catch (err) {
-      if (/existe déjà/.test(err.message)) throw err;
-      avertissement = err.message;
-    }
-  } else {
-    avertissement = 'Serveur injoignable : l\'entreprise n\'existe que sur cet appareil.';
-  }
-
-  await db.initialiserBase(c, {
-    parametres: [{ ...ENTREPRISE_DEFAUT, raisonSociale, sigle, ville: ville || ENTREPRISE_DEFAUT.ville, slogan: '', adresse: '', telephone: '', email: '', logo: '', ...commun }],
-    utilisateurs: comptes,
-    articles: articles.map((a) => ({ ...a, ...commun })),
-    journal: [{ id: `jou_creation_${Date.now()}`, date: maintenant, utilisateurId: createur?.id || 'systeme', utilisateurNom: createur?.nom || 'Système',
-      action: 'creation', collection: 'parametres', docId: 'entreprise', chantierId: null, description: `Entreprise cliente créée : ${raisonSociale} (${c})` }],
+  await gererComptes('creer_entreprise', {
+    entreprise: { code: c, raisonSociale: raisonSociale.trim(), sigle: sigle.trim(), parentCode: parentCode || null },
+    motDePasseDg: mdpDg,
+    motDePasseMaintenance: motDePasseConcepteur,
   });
-  await plateforme.enregistrerEntreprise({ code: c, raisonSociale, sigle, actif: true, demo: false, creeLe: maintenant });
-  return { code: c, identifiant: 'dg', motDePasse: mdpDg, surServeur, avertissement };
+  return { code: c, identifiant: 'dg', motDePasse: mdpDg };
+}
+
+/** Relie une entreprise à sa maison mère (parentCode vide = retirer le lien) */
+export async function lierFiliale(code, parentCode) {
+  exigerServeur();
+  await gererComptes('lier_filiale', { code, parentCode: parentCode || null });
+}
+
+/** Suspend (actif = false) ou réactive une entreprise cliente */
+export async function activerEntreprise(code, actif) {
+  exigerServeur();
+  await gererComptes('activer_entreprise', { code, actif });
+}
+
+/** Nouveau mot de passe temporaire pour le Directeur général d'une entreprise (support) */
+export async function reinitialiserDg(code) {
+  exigerServeur();
+  const motDePasse = motDePasseTemporaire();
+  await gererComptes('reinit_dg', { code, motDePasse });
+  return motDePasse;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sécurité de l'espace concepteurs (v0.7)                             */
+/* ------------------------------------------------------------------ */
+
+/** Les comptes concepteurs (pour la réinitialisation de la double authentification) */
+export async function listerConcepteurs() {
+  exigerServeur();
+  const { data, error } = await sb().from('profils').select('local_id, identifiant, nom, actif').eq('role', 'concepteur').order('identifiant');
+  if (error) throw new Error('Lecture des concepteurs impossible.');
+  return data || [];
+}
+
+/**
+ * Téléphone perdu ou changé : supprime la double authentification d'un AUTRE concepteur.
+ * À sa prochaine connexion, il scannera un nouveau QR code. L'action est inscrite au journal.
+ */
+export async function reinitialiserDoubleAuth(localId) {
+  exigerServeur();
+  await gererComptes('reinit_mfa', { local_id: localId });
 }

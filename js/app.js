@@ -24,6 +24,7 @@ import { esc, toast, initiales } from './utils.js';
 import * as vueCodeEntreprise from './views/code-entreprise.js';
 import * as vueConnexion from './views/connexion.js';
 import * as vueMotDePasse from './views/mot-de-passe.js';
+import * as vueDoubleAuth from './views/double-auth.js';
 import * as vueAccueil from './views/accueil.js';
 import * as vueTableauBord from './views/tableau-bord.js';
 import * as vueChantiers from './views/chantiers.js';
@@ -35,10 +36,12 @@ import * as vueRapport from './views/rapport.js';
 import * as vueSignalements from './views/signalements.js';
 import * as vueMessagerie from './views/messagerie.js';
 import { nombreNonLus, surNouveauMessage, demarrerMessagerieServeur, arreterMessagerieServeur } from './messagerie.js';
+import { demarrerAppels } from './appels.js';
 import * as vueHistorique from './views/historique.js';
 import * as vueComptes from './views/comptes.js';
 import * as vueEntreprise from './views/entreprise.js';
 import * as vueMaintenance from './views/maintenance.js';
+import * as vuePlateforme from './views/plateforme.js';
 import * as vueParametres from './views/parametres.js';
 
 /**
@@ -64,6 +67,7 @@ const ROUTES = [
   { motif: 'comptes', vue: vueComptes, titre: 'Comptes utilisateurs', droit: 'gererComptes' },
   { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
   { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
+  { motif: 'plateforme', vue: vuePlateforme, titre: 'Espace concepteurs', droit: 'gererPlateforme' },
   { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
 ];
 
@@ -71,15 +75,19 @@ const ROUTES = [
  * Entrées de menu. "visible" décide, pour un utilisateur, si l'entrée apparaît.
  * Le menu ne montre que ce que le rôle peut utiliser.
  */
+/** Comptes "techniques" (maintenance, concepteurs) : ils ne travaillent pas sur les chantiers */
+const technique = (u) => ['developpeur', 'concepteur'].includes(u.role);
+
 const MENU = [
+  { chemin: 'plateforme', icone: 'entreprise', texte: 'Entreprises clientes', court: 'Clients', visible: (u) => auth.peut('gererPlateforme', u) },
   { chemin: 'tableau-de-bord', icone: 'tableau', texte: 'Tableau de bord', court: 'Tableau', visible: (u) => auth.peut('voirTableauBord', u) },
-  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && u.role !== 'developpeur' },
-  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => u.role !== 'developpeur' && u.role !== 'equipe' },
+  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && !technique(u) },
+  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => !technique(u) && u.role !== 'equipe' },
   { chemin: 'achats', icone: 'achats', texte: 'Achats', court: 'Achats', visible: (u) => auth.peut('voirAchatsStocks', u) },
   { chemin: 'stocks', icone: 'stock', texte: 'Stock', court: 'Stock', visible: (u) => auth.peut('voirAchatsStocks', u) },
-  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => u.role !== 'developpeur' },
+  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !technique(u) },
   { chemin: 'messagerie', icone: 'message', texte: 'Messagerie', court: 'Messages', visible: () => true },
-  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => u.role !== 'developpeur' },
+  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !technique(u) },
   { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
   { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
   { chemin: 'entreprise', icone: 'entreprise', texte: 'Entreprise', court: 'Entreprise', visible: (u) => auth.peut('gererEntreprise', u) },
@@ -106,16 +114,18 @@ const PRIORITES_MOBILE = {
   secretariat: ['accueil', 'chantiers', 'messagerie', 'rapports'],
   equipe: ['accueil', 'messagerie', 'signalements', 'rapports'],
   technique: ['maintenance', 'messagerie', 'comptes', 'entreprise'],
+  concepteurs: ['plateforme', 'messagerie', 'comptes', 'maintenance'],
 };
 const GROUPE_MOBILE = {
   dg: 'direction', daf: 'direction', comptable: 'direction', directeur_technique: 'direction', directeur_travaux: 'direction',
   secretaire: 'secretariat', conducteur: 'terrain', chef_chantier: 'terrain', qhse: 'terrain',
   responsable_achats: 'logistique', magasinier: 'logistique', responsable_materiel: 'logistique',
-  equipe: 'equipe', developpeur: 'technique',
+  equipe: 'equipe', developpeur: 'technique', concepteur: 'concepteurs',
 };
 
 /** Page d'arrivée après connexion, selon le rôle */
 export function pageAccueil(u = auth.utilisateurCourant()) {
+  if (auth.peut('gererPlateforme', u)) return '#/plateforme';
   if (auth.peut('maintenance', u)) return '#/maintenance';
   return auth.peut('voirTableauBord', u) ? '#/tableau-de-bord' : '#/accueil';
 }
@@ -145,13 +155,16 @@ function entreeActive(chemin) {
   return alias[racine] || racine;
 }
 
-/** Dessine la barre latérale (ordinateur) et la barre du bas (téléphone) */
+/**
+ * Dessine la barre latérale (ordinateur) et la barre du bas (téléphone).
+ * chemin = null : menus masqués (écrans obligatoires avant d'entrer : code, mot de passe).
+ */
 function dessinerNavigation(chemin) {
   const u = auth.utilisateurCourant();
   const laterale = document.getElementById('laterale');
   const nav = document.getElementById('nav-bas');
   const marque = document.getElementById('entete-marque');
-  if (!u) { laterale.hidden = true; nav.hidden = true; return; }
+  if (!u || chemin === null) { laterale.hidden = true; nav.hidden = true; return; }
 
   const actif = entreeActive(chemin);
   const entrees = MENU.filter((m) => m.visible(u));
@@ -228,10 +241,19 @@ async function router() {
     return vueConnexion.afficher(conteneur, {}, (userConnecte) => allerA(pageAccueil(userConnecte)));
   }
 
+  // Compte concepteur : code de double authentification obligatoire avant TOUT autre écran
+  // (y compris le changement de mot de passe, que le serveur refuse sans ce code)
+  if (auth.doubleAuthRequise(u)) {
+    entete.hidden = true;
+    dessinerNavigation(null); // aucun menu tant que le code n'est pas vérifié
+    document.body.classList.remove('connecte');
+    return vueDoubleAuth.afficher(conteneur, {}, () => allerA(pageAccueil()));
+  }
+
   // Mot de passe temporaire : changement obligatoire avant d'aller plus loin
   if (u.doitChangerMdp) {
     entete.hidden = true;
-    dessinerNavigation('');
+    dessinerNavigation(null);
     document.body.classList.remove('connecte');
     return vueMotDePasse.afficher(conteneur, { force: true }, () => allerA(pageAccueil()));
   }
@@ -355,6 +377,8 @@ async function demarrer() {
   surNouveauMessage(() => majPastilleMessagerie(), 'menu');
   // Serveur connecté : temps réel de la messagerie et envoi des messages écrits hors ligne
   demarrerMessagerieServeur();
+  // Appels vocaux : écoute des appels entrants dès que le serveur est connecté
+  demarrerAppels();
   window.addEventListener('btp:serveur-connecte', () => {
     majPastilleMessagerie();
     // La messagerie ouverte en mode local passe en mode serveur : on la recharge

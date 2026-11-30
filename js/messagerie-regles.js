@@ -30,7 +30,7 @@ export const NIVEAUX = {
   conducteur: 4,
   chef_chantier: 5, magasinier: 5,
   equipe: 6,
-  developpeur: 0,
+  developpeur: 0, concepteur: 0,
 };
 
 const REMONTEE_MAX = 2; // nombre de niveaux qu'on peut "remonter" directement
@@ -47,7 +47,7 @@ export function peutEcrireA(a, b) {
   if (b.actif === false) return { permis: false, raison: 'Ce compte est désactivé.' };
 
   // Règle 5 : support technique
-  if (a.role === 'developpeur' || b.role === 'developpeur') return { permis: true };
+  if (['developpeur', 'concepteur'].includes(a.role) || ['developpeur', 'concepteur'].includes(b.role)) return { permis: true };
 
   const na = niveau(a);
   const nb = niveau(b);
@@ -93,7 +93,8 @@ export function repartirDestinataires(u, utilisateurs) {
   const permis = [];
   const refuses = [];
   for (const b of utilisateurs) {
-    if (b.id === u.id || b.actif === false) continue;
+    // Messages directs : seulement dans sa propre entreprise (les autres entreprises du groupe passent par « Direction du groupe »)
+    if (b.id === u.id || b.actif === false || b.autreEntreprise) continue;
     const r = peutEcrireA(u, b);
     (r.permis ? permis : refuses).push({ utilisateur: b, raison: r.raison });
   }

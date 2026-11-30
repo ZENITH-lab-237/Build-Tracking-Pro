@@ -1,4 +1,4 @@
-# Build Tracking Pro — Prototype V1 (version 0.5)
+# Build Tracking Pro — Prototype V1 (version 0.7)
 
 *(anciennement **AGENTA BTP**)*
 
@@ -9,6 +9,32 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 > Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `firebase/firestore.rules`).
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
+
+## Nouveautés de la version 0.7 : sécurité des concepteurs et appels vocaux
+
+- **Double authentification obligatoire pour les concepteurs** : mot de passe **+ code à 6 chiffres** d'une application
+  d'authentification (Google Authenticator, Microsoft Authenticator, 2FAS). À la première connexion, un QR code s'affiche à scanner.
+  C'est le **serveur** qui l'exige (jeton « aal2 ») : un mot de passe volé ne suffit plus.
+- **Pas d'accès hors ligne** à l'espace concepteurs, **déconnexion après 10 minutes** sans activité, 5 codes faux = déconnexion.
+- **Journal de sécurité** (espace concepteurs) : chaque connexion (appareil, adresse IP) et chaque action sensible
+  (création d'entreprise, suspension, accès DG, réinitialisation).
+- **Téléphone perdu** : un *autre* concepteur réinitialise la double authentification ; la personne scanne un nouveau QR code.
+- **Appels vocaux** dans les conversations directes (bouton téléphone en haut de la conversation) : sonnerie et vibration,
+  décrocher / refuser, couper le micro, durée. Mêmes règles hiérarchiques que les messages (vérifiées par le serveur).
+  L'audio va directement d'un téléphone à l'autre, chiffré. Les appels laissent une trace : « Appel vocal · 2:14 », « Appel manqué », « Appel refusé ».
+  Limite : sur certains réseaux mobiles très fermés, il faudra ajouter un serveur relais **TURN** (voir `js/appels.js`).
+
+## Nouveautés de la version 0.6 : espace concepteurs, filiales, messagerie animée
+
+- **Espace concepteurs** (code spécial + comptes concepteurs, voir le PDF privé `prive/Acces_concepteurs_...pdf`) :
+  vous seuls créez les entreprises clientes, les reliez à leur maison mère, les suspendez, redonnez l'accès d'un DG.
+  Vous fonctionnez indépendamment des clients ; **aucune entreprise cliente, pas même DEMO, ne peut créer d'entreprise** (vérifié par le serveur).
+- **Maisons mères et filiales** : relier des entreprises ouvre la discussion « **Direction du groupe** » (DG, DAF, directeurs techniques).
+- **Messagerie optimisée** : liste des conversations en une seule requête, 60 derniers messages puis « Messages précédents »,
+  ajout des nouveaux messages sans tout redessiner, envoi immédiat à l'écran (« Envoi… » puis confirmé).
+- **Messagerie vivante** : présence (point vert, « En ligne »), « en train d'écrire… » avec points animés, arrivée des bulles en douceur,
+  bulles regroupées, conversations qui s'illuminent à l'arrivée d'un message, bouton « nouveaux messages », onde sonore pendant l'enregistrement
+  vocal, ouverture glissée sur téléphone. Animations coupées si le téléphone demande moins d'animations.
 
 ## Nouveautés de la version 0.5 : serveur Supabase (messagerie entre téléphones)
 
@@ -111,11 +137,12 @@ fonts/                  Police Inter (licence OFL)
 js/
   app.js                Démarrage, code entreprise, routeur (#/...), menus selon le rôle, thème
   plateforme.js         Registre des entreprises clientes et code entreprise mémorisé
-  entreprises-clientes.js  Création d'une nouvelle entreprise cliente
+  entreprises-clientes.js  Entreprises clientes et filiales (espace concepteurs)
   messagerie.js         Conversations, messages, pièces jointes, vocaux
   messagerie-regles.js  Qui peut écrire à qui (hiérarchie)
   messagerie-serveur.js Messagerie via le serveur (temps réel, fichiers, file hors ligne)
-  serveur.js            Connexion au serveur Supabase (comptes, code entreprise)
+  appels.js             Appels vocaux (WebRTC) : sonnerie, écran d'appel, signalisation
+  serveur.js            Connexion au serveur Supabase (comptes, code entreprise, double authentification)
   vendor/supabase.js    Bibliothèque Supabase (licence MIT), livrée avec l'application
   auth.js               Rôles, droits, connexion, mots de passe, session
   comptes-demo.js       Comptes de démo (généré ; empreintes seulement)
