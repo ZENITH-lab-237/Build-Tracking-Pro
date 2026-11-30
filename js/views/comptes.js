@@ -10,6 +10,8 @@
  *   - un compte est DÉSACTIVÉ (et non supprimé) quand la personne quitte l'entreprise,
  *     pour garder l'historique "qui a fait quoi".
  *   - le compte privé de maintenance (rôle "developpeur") n'est géré que par les développeurs.
+ *   - (v0.8) le DG accorde ou refuse ici les demandes d'ACCÈS SUPPORT des concepteurs, et règle
+ *     la durée de conservation des messages.
  */
 
 import * as store from '../store.js';
@@ -19,6 +21,7 @@ import { formulaire, confirmer, information } from '../ui.js';
 import { esc, dateHeureFr, toast, pastille, initiales, $$ } from '../utils.js';
 import { rafraichir } from '../app.js';
 import * as serveur from '../serveur.js';
+import * as support from '../support.js';
 
 /** Prévient si une modification n'a pas pu être recopiée sur le serveur */
 const avertir = (message) => { if (message) toast(`Serveur : ${message}`, 'info'); };
@@ -37,7 +40,37 @@ export async function afficher(conteneur) {
     : cle !== 'concepteur' && (estDev || cle !== 'developpeur')));
   const poles = [...new Set(Object.values(auth.ROLES).map((r) => r.pole))];
 
+  // DG : demandes d'accès support des concepteurs (lues sur le serveur)
+  const estDg = moi.role === 'dg';
+  const acces = estDg && serveur.estConnecte() ? await support.listerAcces().catch(() => []) : [];
+  const enAttente = acces.filter((a) => a.statut === 'demande');
+  const actifs = acces.filter((a) => a.actif);
+
   conteneur.innerHTML = `
+    ${estDg && (enAttente.length || actifs.length) ? `
+      <section class="carte carte-support">
+        <h3>${icone('bouclier', 18)} Accès support des concepteurs</h3>
+        <p class="aide">Les concepteurs de Build Tracking Pro n'ont AUCUN accès à votre entreprise sans votre accord.
+          Pendant un accès accordé, ils voient la liste des comptes et peuvent redonner un mot de passe temporaire. Tout est journalisé.</p>
+        ${enAttente.map((a) => `
+          <div class="ent-ligne" data-acces="${esc(a.id)}">
+            <span class="ent-mono">${icone('cle', 18)}</span>
+            <div class="element-texte"><strong>${esc(a.concepteur_nom)} demande un accès de ${a.duree_heures} h</strong>
+              <span class="meta">Motif : ${esc(a.motif)} · ${dateHeureFr(a.demande_le)}</span></div>
+            <div class="element-fin">
+              <button class="btn btn-secondaire btn-petit" data-decision="non" type="button">Refuser</button>
+              <button class="btn btn-primaire btn-petit" data-decision="oui" type="button">Accorder</button>
+            </div>
+          </div>`).join('')}
+        ${actifs.map((a) => `
+          <div class="ent-ligne" data-acces="${esc(a.id)}">
+            <span class="ent-mono">${icone('ok', 18)}</span>
+            <div class="element-texte"><strong>Accès en cours : ${esc(a.concepteur_nom)}</strong>
+              <span class="meta">Jusqu'au ${dateHeureFr(a.expire_le)} · ${esc(a.motif)}</span></div>
+            <div class="element-fin"><button class="btn btn-danger-doux btn-petit" data-retirer type="button">Retirer l'accès</button></div>
+          </div>`).join('')}
+      </section>` : ''}
+
     <div class="barre-outils">
       <label class="recherche">${icone('recherche', 18)}<input type="search" id="recherche" placeholder="Rechercher un nom, un identifiant, une fonction" aria-label="Rechercher"></label>
       <button class="btn btn-primaire" id="btn-nouveau" type="button">${icone('plus', 18)}Nouveau compte</button>
@@ -73,7 +106,45 @@ export async function afficher(conteneur) {
         }).join('')}
       </ul>`;
     }).join('')}
+
+    ${estDg ? `
+      <section class="carte">
+        <h3>${icone('message', 18)} Conservation des messages</h3>
+        <p class="aide">La loi sur les données personnelles impose de ne pas garder les données plus longtemps que nécessaire.
+          Effacez ici les messages, vocaux et documents de la messagerie plus anciens que la durée choisie (définitif, inscrit au journal).</p>
+        <button class="btn btn-secondaire btn-petit" id="btn-purger" type="button">${icone('supprimer', 16)}Effacer les anciens messages…</button>
+      </section>` : ''}
   `;
+
+  /* ---------- Accès support : décision du DG ---------- */
+  $$('[data-decision]', conteneur).forEach((b) => b.addEventListener('click', async () => {
+    const id = b.closest('[data-acces]').dataset.acces;
+    const accorde = b.dataset.decision === 'oui';
+    try {
+      await support.deciderAcces(id, accorde);
+      toast(accorde ? 'Accès support accordé' : 'Demande refusée', 'info');
+      rafraichir();
+    } catch (err) { toast(err.message, 'erreur'); }
+  }));
+  $$('[data-retirer]', conteneur).forEach((b) => b.addEventListener('click', async () => {
+    if (!await confirmer('Retirer l\'accès support maintenant ?', { ok: 'Retirer', danger: true })) return;
+    try { await support.retirerAcces(b.closest('[data-acces]').dataset.acces); toast('Accès retiré', 'info'); rafraichir(); } catch (err) { toast(err.message, 'erreur'); }
+  }));
+
+  /* ---------- Conservation des messages (DG) ---------- */
+  conteneur.querySelector('#btn-purger')?.addEventListener('click', async () => {
+    const v = await formulaire({
+      titre: 'Effacer les anciens messages', ok: 'Effacer définitivement',
+      html: `<label class="champ"><span>Effacer les messages de plus de</span><select name="mois">
+          ${[6, 12, 24, 36, 60].map((m) => `<option value="${m}" ${m === 24 ? 'selected' : ''}>${m} mois</option>`).join('')}</select></label>
+        <p class="aide">Les messages, vocaux et fichiers plus anciens sont effacés pour tout le monde. Cette action est définitive.</p>`,
+    });
+    if (!v) return;
+    try {
+      const r = await support.purgerMessagerie(Number(v.mois));
+      toast(`${r.messages} message(s) et ${r.fichiers} fichier(s) effacés`);
+    } catch (err) { toast(err.message, 'erreur'); }
+  });
 
   conteneur.querySelector('#recherche').addEventListener('input', (e) => {
     const t = e.target.value.trim().toLowerCase();

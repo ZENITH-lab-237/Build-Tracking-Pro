@@ -69,6 +69,7 @@ const ROUTES = [
   { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
   { motif: 'plateforme', vue: vuePlateforme, titre: 'Espace concepteurs', droit: 'gererPlateforme' },
   { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
+  { motif: 'parametres/double-auth', vue: vueDoubleAuth, titre: 'Double authentification' },
 ];
 
 /**
@@ -386,6 +387,8 @@ async function demarrer() {
     if (location.hash === '#/messagerie') router();
   });
   window.addEventListener('btp:donnees-modifiees', () => majPastilleMessagerie());
+  // Le serveur demande le code de double authentification (compte qui l'a activée) : écran du code
+  window.addEventListener('btp:code-requis', () => router());
   await router();
   // Démarrage réussi : on retire l'écran de secours (voir index.html)
   window.__btpDemarre = true;

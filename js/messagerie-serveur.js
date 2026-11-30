@@ -318,7 +318,8 @@ export function ecouter(rappel) {
 export function rejoindrePresence(moi, rappel) {
   rappelPresence = rappel;
   if (canalPresence || !sb()) return;
-  canalPresence = sb().channel(`presence-${codeCourant()}`, { config: { presence: { key: moi.id } } });
+  // Canal PRIVÉ : le serveur n'y admet que les membres de l'entreprise (avant : ouvert à tous, audit v0.8)
+  canalPresence = sb().channel(`presence-${codeCourant()}`, { config: { private: true, presence: { key: moi.id } } });
   canalPresence
     .on('presence', { event: 'sync' }, () => {
       enLigne.clear();

@@ -28,11 +28,21 @@ let client = null;
 let connecte = false;      // vrai quand une session serveur valide est ouverte
 let profil = null;         // profil serveur de la personne connectée
 let niveauAuth = 'aal1';   // "aal1" = mot de passe seul ; "aal2" = mot de passe + code à 6 chiffres
+let niveauSuivant = 'aal1'; // "aal2" si le compte a activé la double authentification
 
-/** Prévient l'application qu'une session serveur COMPLÈTE est ouverte (messagerie, temps réel...) */
+/** Comptes techniques : double authentification OBLIGATOIRE (concepteurs, maintenance) */
+export const ROLES_DOUBLE_AUTH_OBLIGATOIRE = ['concepteur', 'developpeur'];
+
+/**
+ * Prévient l'application qu'une session serveur COMPLÈTE est ouverte (messagerie, temps réel...).
+ * Si le compte a activé la double authentification (ou est un compte technique) et que le code
+ * n'a pas encore été saisi, on prévient plutôt l'application qu'il faut le demander.
+ */
 function annoncerConnexion() {
-  // Un concepteur n'est "connecté" qu'après la double authentification
-  if (profil?.role === 'concepteur' && niveauAuth !== 'aal2') return;
+  if (niveauAuth !== 'aal2' && (ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(profil?.role) || niveauSuivant === 'aal2')) {
+    window.dispatchEvent(new CustomEvent('btp:code-requis'));
+    return;
+  }
   window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
 }
 
@@ -41,7 +51,8 @@ async function lireNiveau() {
   try {
     const { data } = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
     niveauAuth = data?.currentLevel || 'aal1';
-  } catch { niveauAuth = 'aal1'; }
+    niveauSuivant = data?.nextLevel || 'aal1';
+  } catch { niveauAuth = 'aal1'; niveauSuivant = 'aal1'; }
   return niveauAuth;
 }
 
@@ -131,11 +142,15 @@ export async function changerMotDePasse(nouveau) {
   return !error;
 }
 
-/** Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable) */
+/**
+ * Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable)
+ * Le serveur limite les essais (20 par adresse et par 10 minutes) : il renvoie alors { erreur }.
+ */
 export async function entrepriseExiste(code) {
   if (!sb() || !navigator.onLine) return null;
   try {
     const { data, error } = await avecDelai(sb().rpc('entreprise_existe', { p_code: code }));
+    if (error?.code === 'P0001') return { erreur: error.message };
     if (error) return null;
     return data?.[0] || false;
   } catch {
@@ -187,6 +202,10 @@ export async function synchroniserCompte(u) {
 
 /** Vrai si la session serveur a passé la double authentification */
 export const doubleAuthFaite = () => connecte && niveauAuth === 'aal2';
+/** Vrai si le compte a ACTIVÉ la double authentification (application d'authentification configurée) */
+export const doubleAuthActivee = () => niveauSuivant === 'aal2';
+/** Vrai si le serveur attend le code à 6 chiffres pour cette session */
+export const codeDemande = () => connecte && niveauSuivant === 'aal2' && niveauAuth !== 'aal2';
 
 /** Le compte a-t-il déjà une application d'authentification configurée ? Renvoie son facteur ou null */
 export async function facteurConfigure() {
@@ -229,9 +248,23 @@ export async function verifierCode(factorId, code) {
   if (error) throw new Error('Code incorrect ou expiré. Utilisez le code affiché en ce moment');
   await lireNiveau();
   if (niveauAuth !== 'aal2') throw new Error('Vérification incomplète. Réessayez.');
-  sb().rpc('noter_connexion_concepteur', { p_appareil: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
+  if (profil?.role === 'concepteur') sb().rpc('noter_connexion_concepteur', { p_appareil: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
   annoncerConnexion();
   return true;
+}
+
+/**
+ * Désactive la double authentification du compte (choix personnel, écran « Mon compte »).
+ * Le serveur l'exige : la session doit avoir passé le code (aal2). Interdit aux comptes techniques.
+ */
+export async function desactiverDoubleAuth() {
+  if (ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(profil?.role)) throw new Error('Obligatoire pour ce compte.');
+  const f = await facteurConfigure();
+  if (!f) return;
+  const { error } = await avecDelai(sb().auth.mfa.unenroll({ factorId: f.id }));
+  if (error) throw new Error('Désactivation impossible : reconnectez-vous avec votre code puis réessayez.');
+  await sb().auth.refreshSession().catch(() => {});
+  await lireNiveau();
 }
 
 /** Journal de sécurité des concepteurs (connexions, créations d'entreprises, réinitialisations) */

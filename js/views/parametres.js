@@ -15,11 +15,13 @@ import { esc, toast, initiales, dateHeureFr } from '../utils.js';
 import { rafraichir, allerA, entreesMenu, appliquerTheme, changerEntreprise } from '../app.js';
 import { codeCourant } from '../plateforme.js';
 import { confirmer } from '../ui.js';
+import * as serveur from '../serveur.js';
 
 export async function afficher(conteneur) {
   const u = auth.utilisateurCourant();
   const attente = await nombreEnAttente();
   const theme = localStorage.getItem('btp_theme') || 'auto';
+  const obligatoire = serveur.ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(u.role);
 
   conteneur.innerHTML = `
     <section class="carte profil-carte">
@@ -44,6 +46,20 @@ export async function afficher(conteneur) {
       </nav>
 
       <div>
+        <section class="carte">
+          <h3>${icone('bouclier', 18)} Sécurité du compte</h3>
+          <dl class="infos">
+            <dt>Double authentification</dt>
+            <dd>${serveur.doubleAuthActivee() || obligatoire ? '<strong class="texte-ok">Activée</strong>' : 'Désactivée'}${obligatoire ? ' (obligatoire pour ce compte)' : ''}</dd>
+          </dl>
+          <p class="aide">En plus du mot de passe, un code à 6 chiffres affiché par une application de votre téléphone
+            (Google Authenticator, Microsoft Authenticator…) est demandé à la connexion. Recommandé pour la direction et la comptabilité.</p>
+          ${obligatoire ? '' : !serveur.estConnecte() ? '<p class="aide">Connexion au serveur nécessaire pour la modifier.</p>'
+            : serveur.doubleAuthActivee()
+              ? `<button class="btn btn-secondaire btn-petit" id="btn-mfa-off" type="button">${icone('cadenas', 16)}Désactiver</button>`
+              : `<button class="btn btn-primaire btn-petit" id="btn-mfa-on" type="button">${icone('bouclier', 16)}Activer la double authentification</button>`}
+        </section>
+
         <section class="carte">
           <h3>${icone('synchro', 18)} Synchronisation</h3>
           <dl class="infos">
@@ -82,6 +98,13 @@ export async function afficher(conteneur) {
   conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
     if (!await confirmer('Se déconnecter et saisir le code d\'une autre entreprise ? Les données de chaque entreprise restent séparées et conservées sur cet appareil.', { ok: 'Changer d\'entreprise' })) return;
     await changerEntreprise();
+  });
+
+  /* ---------- Double authentification au choix (comptes non techniques) ---------- */
+  conteneur.querySelector('#btn-mfa-on')?.addEventListener('click', () => allerA('#/parametres/double-auth'));
+  conteneur.querySelector('#btn-mfa-off')?.addEventListener('click', async () => {
+    if (!await confirmer('Désactiver la double authentification ? Votre mot de passe suffira de nouveau pour vous connecter.', { ok: 'Désactiver', danger: true })) return;
+    try { await serveur.desactiverDoubleAuth(); toast('Double authentification désactivée', 'info'); rafraichir(); } catch (err) { toast(err.message, 'erreur'); }
   });
 
   conteneur.querySelector('#btn-mdp').addEventListener('click', async () => {

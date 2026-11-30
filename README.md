@@ -6,7 +6,7 @@ Application de gestion pour les entreprises de BTP au Cameroun. Premier partenai
 Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer les fichiers Excel, les cahiers et les messages WhatsApp.
 
 > ⚠️ **Prototype de démonstration.** Les personnes et les données sont **fictives** et restent sur l'appareil.
-> Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `firebase/firestore.rules`).
+> Ne saisissez aucune vraie donnée tant que la sécurité n'a pas été relue (voir `docs/SECURITE.md`).
 
 **Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
 
@@ -162,7 +162,6 @@ js/
   views/                Un fichier par écran
 scripts/                Génération des comptes et du PDF des identifiants
 supabase/               Serveur : structure SQL, règles RLS, fonction serveur gerer-comptes
-firebase/               Ancien brouillon de règles (Firestore, Storage), conservé pour référence
 docs/                   Architecture, modèle de données, guide de test terrain
 ```
 

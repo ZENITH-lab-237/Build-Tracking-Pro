@@ -10,10 +10,9 @@
  *   - Comptes CONCEPTEURS (v0.7) : connexion EN LIGNE obligatoire + double authentification
  *     (code à 6 chiffres d'une application d'authentification), voir serveur.js.
  *
- * ⚠️ LIMITE DU PROTOTYPE : tout se passe dans le navigateur. Une personne qui maîtrise
- * les outils de développement peut contourner ces contrôles sur SON propre appareil.
- * La vraie protection viendra de Firebase Authentication + des règles Firestore
- * (voir firebase/firestore.rules), exécutées sur le serveur.
+ * ⚠️ Ces contrôles dans le navigateur ne suffisent pas seuls : une personne qui maîtrise les outils
+ * de développement peut les contourner sur SON propre appareil. La vraie protection est sur le
+ * SERVEUR Supabase : comptes, règles d'accès RLS et fonctions (voir le dossier supabase/).
  * Règle d'or : un écran caché n'est PAS une protection.
  */
 
@@ -48,7 +47,7 @@ export const ROLES = {
 /**
  * Tableau des droits : pour chaque action, la liste des rôles autorisés.
  * C'est le SEUL endroit à modifier pour changer qui peut faire quoi (côté écran).
- * Les mêmes règles doivent être reportées dans firebase/firestore.rules.
+ * Les mêmes règles sont vérifiées par le serveur (règles RLS et fonctions, dossier supabase/).
  * Hypothèses à valider chez SCCP : "qui saisit, qui contrôle, qui décide".
  */
 const DROITS = {
@@ -105,7 +104,7 @@ const DELAI_INACTIVITE_MS = 30 * 60 * 1000;     // déconnexion automatique apr�
 const DELAI_INACTIVITE_CONCEPTEUR_MS = 10 * 60 * 1000; // 10 min pour les concepteurs (comptes les plus sensibles)
 /** Délai d'inactivité avant déconnexion, selon le compte */
 const delaiInactivite = (u) => (u?.role === 'concepteur' ? DELAI_INACTIVITE_CONCEPTEUR_MS : DELAI_INACTIVITE_MS);
-const MESSAGE_CONCEPTEUR_HORS_LIGNE = 'Les comptes concepteurs se connectent uniquement en ligne (double authentification). Vérifiez le réseau.';
+const MESSAGE_CONCEPTEUR_HORS_LIGNE = 'Ce compte se connecte uniquement en ligne (double authentification obligatoire). Vérifiez le réseau.';
 const LONGUEUR_MIN_MDP = 10;
 
 // La session est propre à chaque entreprise (une connexion à DEMO n'ouvre pas SCCP)
@@ -121,8 +120,14 @@ let utilisateur = null; // utilisateur connecté (gardé en mémoire)
  * (comptes concepteurs). Le routeur affiche alors l'écran du code avant tout autre écran.
  */
 export function doubleAuthRequise(u = utilisateur) {
-  return Boolean(u && u.role === 'concepteur' && !serveur.doubleAuthFaite());
+  if (!u) return false;
+  // Comptes techniques (concepteurs, maintenance) : toujours, et uniquement en ligne
+  if (serveur.ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(u.role)) return !serveur.doubleAuthFaite();
+  // Autres comptes : seulement s'ils l'ont activée (choix personnel dans « Mon compte »)
+  return serveur.codeDemande();
 }
+/** Compte qui ne peut se connecter qu'en ligne (double authentification obligatoire) */
+const enLigneObligatoire = (u) => serveur.ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(u?.role);
 
 /** Renvoie l'utilisateur connecté, ou null */
 export function utilisateurCourant() {
@@ -290,7 +295,7 @@ export async function connecter(identifiant, motDePasse) {
 
   // Concepteur : la connexion au serveur est OBLIGATOIRE (pas d'accès hors ligne à l'espace
   // concepteurs). Le code de double authentification est demandé à l'écran suivant.
-  if (u.role === 'concepteur' && !serveur.sessionOuverte()) {
+  if (enLigneObligatoire(u) && !serveur.sessionOuverte()) {
     const p = await serveur.connecter(id, motDePasse, codeCourant());
     if (!p || !p.actif) { await tracerConnexion(u, false, id); throw new Error(MESSAGE_CONCEPTEUR_HORS_LIGNE); }
   }
@@ -347,7 +352,7 @@ export async function restaurerSession() {
     if (!valide) { localStorage.removeItem(cleSession()); return null; }
     const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     // Concepteur : sans session serveur valide, pas de reprise (nouvelle connexion en ligne obligatoire)
-    if (u.role === 'concepteur' && !p) { localStorage.removeItem(cleSession()); await serveur.deconnecter(); return null; }
+    if (enLigneObligatoire(u) && !p) { localStorage.removeItem(cleSession()); await serveur.deconnecter(); return null; }
     utilisateur = u;
     return u;
   } catch {

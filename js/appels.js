@@ -42,10 +42,11 @@ const DELAI_CONNEXION_MS = 20_000;  // décroché mais toujours pas de son au bo
 
 /* Liste des serveurs STUN/TURN, gardée 30 minutes (les identifiants du relais sont temporaires) */
 let serveursIce = null;
-async function obtenirServeursIce() {
-  if (serveursIce && serveursIce.expire > Date.now()) return serveursIce;
+async function obtenirServeursIce(appelId) {
+  if (serveursIce && serveursIce.relais !== 'refuse' && serveursIce.expire > Date.now()) return serveursIce;
   try {
-    const { data, error } = await sb().functions.invoke('serveurs-appel', { body: {} });
+    // Le serveur ne donne le relais que pour un appel en cours (identifiant de l'appel obligatoire)
+    const { data, error } = await sb().functions.invoke('serveurs-appel', { body: { appel: appelId } });
     if (error || !Array.isArray(data?.iceServers)) throw new Error('réponse invalide');
     serveursIce = { liste: data.iceServers, relais: data.relais || 'aucun', expire: Date.now() + 30 * 60_000 };
   } catch {
@@ -118,7 +119,7 @@ async function surChangement(a) {
     if (Date.now() - new Date(a.cree_le).getTime() > DUREE_SONNERIE_MS) return; // trop ancien
     const p = await profilParUuid(a.appelant);
     appel = creerEtat(a.id, 'appele', { nom: p?.nom || 'Appel entrant', fonction: p?.fonction || '' });
-    appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
+    appel.ice = obtenirServeursIce(appel.id); // préparé pendant la sonnerie
     afficherEcran('entrant');
     demarrerSonnerie('entrant');
     appel.minuteries.push(setTimeout(() => { if (appel?.etat === 'entrant') finir('Appel manqué'); }, DUREE_SONNERIE_MS));
@@ -165,7 +166,7 @@ export async function lancerAppel(conversationId, autre) {
   }
   appel = creerEtat(id, 'appelant', autre);
   appel.flux = flux;
-  appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
+  appel.ice = obtenirServeursIce(appel.id); // préparé pendant la sonnerie
   afficherEcran('sortant');
   demarrerSonnerie('sortant');
   rejoindreCanal();
@@ -307,7 +308,7 @@ async function ajouterCandidatsEnAttente(a) {
 /** Connexion audio entre les deux appareils (directe si possible, sinon par le relais TURN) */
 async function creerConnexion(a) {
   if (a.pc) return a.pc; // une seule connexion par appel
-  const ice = await (a.ice || obtenirServeursIce());
+  const ice = await (a.ice || obtenirServeursIce(a.id));
   a.diag.relais = ice.relais;
   const pc = new RTCPeerConnection({ iceServers: ice.liste, iceCandidatePoolSize: 2 });
   a.pc = pc;

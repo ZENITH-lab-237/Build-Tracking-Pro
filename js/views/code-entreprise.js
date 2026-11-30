@@ -69,6 +69,11 @@ export function afficher(conteneur, _params, surCodeValide) {
       const distante = await entrepriseExiste(code);
       bouton.disabled = false;
       bouton.textContent = 'Continuer';
+      if (distante?.erreur) {
+        erreur.textContent = distante.erreur;
+        erreur.hidden = false;
+        return;
+      }
       if (distante === null && !navigator.onLine) {
         erreur.textContent = 'Pas de réseau : la première utilisation d\'un nouveau code demande une connexion internet.';
         erreur.hidden = false;
@@ -78,10 +83,10 @@ export function afficher(conteneur, _params, surCodeValide) {
         // L'entreprise est recopiée sur l'appareil (nom, sigle) ; les comptes viendront à la connexion
         // type "plateforme" = espace des concepteurs (code spécial), sinon entreprise cliente
         const concepteurs = distante.type === 'plateforme';
-        entreprise = { code, raisonSociale: distante.raison_sociale, sigle: distante.sigle, type: distante.type || 'client', actif: true, demo: false, creeLe: new Date().toISOString() };
+        entreprise = { code, raisonSociale: distante.sigle, sigle: distante.sigle, type: distante.type || 'client', actif: true, demo: false, creeLe: new Date().toISOString() };
         await plateforme.enregistrerEntreprise(entreprise);
         await initialiserBase(code, { parametres: [{
-          ...ENTREPRISE_DEFAUT, raisonSociale: distante.raison_sociale, sigle: distante.sigle, logo: '',
+          ...ENTREPRISE_DEFAUT, raisonSociale: distante.sigle, sigle: distante.sigle, logo: '',
           slogan: concepteurs ? 'Espace des concepteurs' : '', couleur: concepteurs ? '#5f3dc4' : ENTREPRISE_DEFAUT.couleur,
         }] });
       }
