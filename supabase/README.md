@@ -3,6 +3,28 @@
 Projet : `build-tracking-pro` (référence `trecjiqogwlsbirccqan`, région Paris `eu-west-3`, offre gratuite).
 Adresse : https://trecjiqogwlsbirccqan.supabase.co
 
+## Relais des appels vocaux (version 0.7.1) — À CONFIGURER
+
+Sans relais, un appel ne marche que si les deux téléphones peuvent se joindre directement. Ce n'est souvent PAS le cas :
+Wi-Fi qui isole les appareils, deux téléphones derrière la même box, réseaux mobiles partagés (fréquent au Cameroun).
+Symptôme : l'appel sonne et décroche, mais on ne s'entend pas.
+
+La fonction `serveurs-appel` donne aux téléphones les serveurs STUN et, si ses secrets sont réglés, un **relais TURN**.
+L'audio reste chiffré de bout en bout (le relais ne peut pas l'écouter).
+
+**Option recommandée : Cloudflare (gratuit jusqu'à 1 000 Go par mois, soit des dizaines de milliers d'heures d'appel)**
+1. Créer un compte gratuit sur dash.cloudflare.com.
+2. Menu « Realtime » (ou « Calls ») → « TURN Server » → « Create » : noter le **Turn Token ID** et l'**API Token** (affiché une seule fois).
+3. Tableau de bord Supabase → Edge Functions → **Secrets** → ajouter :
+   `CLOUDFLARE_TURN_KEY_ID` = le Turn Token ID, `CLOUDFLARE_TURN_API_TOKEN` = l'API Token.
+4. C'est tout : les appels suivants utilisent le relais quand c'est nécessaire (aucune mise à jour de l'application).
+
+Autre fournisseur TURN : secrets `TURN_URLS` (ex. `turn:relais.exemple.com:3478,turns:relais.exemple.com:5349`), `TURN_USERNAME`, `TURN_CREDENTIAL`.
+
+**Diagnostic** : chaque appel enregistre dans `appels.diagnostic` ce que chaque téléphone a vu (chemins réseau trouvés
+`host` / `srflx` / `relay`, chemin utilisé, états de connexion, octets de son reçus, relais disponible ou non).
+Requête utile : `select cree_le, statut, diagnostic from appels order by cree_le desc limit 5;`
+
 ## Sécurité des concepteurs et appels vocaux (version 0.7)
 
 - `private.est_concepteur()` exige un jeton **aal2** (double authentification TOTP faite) : sans le code à 6 chiffres,
@@ -50,6 +72,8 @@ Adresse : https://trecjiqogwlsbirccqan.supabase.co
 - `migrations/0001_structure.sql` : la base de la version 0.5 (tables, fonctions, règles RLS, stockage, temps réel).
 - `migrations/0002_concepteurs_filiales_messagerie.sql` : ajouts de la version 0.6.
 - `migrations/0003_securite_concepteurs_et_appels.sql` : double authentification, journal de sécurité, appels vocaux (0.7).
+- `migrations/0004_appels_diagnostic_et_relais.sql` : diagnostic des appels, appels restés ouverts (0.7.1).
+- `functions/serveurs-appel/index.ts` : serveurs STUN/TURN pour les appels (clés du relais en secrets).
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

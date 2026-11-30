@@ -1,4 +1,4 @@
-# Build Tracking Pro — Prototype V1 (version 0.7)
+# Build Tracking Pro — Prototype V1 (version 0.7.1)
 
 *(anciennement **AGENTA BTP**)*
 
@@ -22,7 +22,8 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 - **Appels vocaux** dans les conversations directes (bouton téléphone en haut de la conversation) : sonnerie et vibration,
   décrocher / refuser, couper le micro, durée. Mêmes règles hiérarchiques que les messages (vérifiées par le serveur).
   L'audio va directement d'un téléphone à l'autre, chiffré. Les appels laissent une trace : « Appel vocal · 2:14 », « Appel manqué », « Appel refusé ».
-  Limite : sur certains réseaux mobiles très fermés, il faudra ajouter un serveur relais **TURN** (voir `js/appels.js`).
+  **0.7.1** : relais d'appel (TURN) pour les réseaux qui empêchent la connexion directe — **à activer** une fois
+  (compte Cloudflare gratuit, voir `supabase/README.md`), message clair si la connexion échoue, diagnostic de chaque appel.
 
 ## Nouveautés de la version 0.6 : espace concepteurs, filiales, messagerie animée
 
