@@ -20,8 +20,11 @@
  *   5. l'audio circule ; celui qui raccroche envoie « fin » et appelle rpc terminer_appel.
  *   Sans réponse au bout de 35 secondes, l'appel est noté « manqué ».
  *
- * Limite connue : sans serveur relais (TURN), certains réseaux mobiles très fermés empêchent la
- * connexion directe. Un serveur TURN peut être ajouté dans SERVEURS_ICE ci-dessous.
+ * Réseaux difficiles (version 0.7.1) : quand la connexion DIRECTE est impossible (Wi-Fi qui isole
+ * les appareils, réseau mobile partagé derrière une seule adresse), l'audio passe par un RELAIS
+ * (serveur TURN). La liste des serveurs est donnée par la fonction serveur "serveurs-appel", qui
+ * garde les clés du relais secrètes. Chaque appel envoie aussi un DIAGNOSTIC technique au serveur
+ * (types de chemins réseau, état de la connexion, son reçu) pour comprendre un appel sans son.
  */
 
 import { sb, estConnecte } from './serveur.js';
@@ -29,14 +32,30 @@ import { profilParUuid } from './messagerie-serveur.js';
 import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
 
-/** Serveurs qui aident les deux téléphones à se trouver sur Internet (STUN gratuits de Google) */
-const SERVEURS_ICE = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  // Exemple de relais TURN (à louer ou héberger) pour les réseaux mobiles difficiles :
-  // { urls: 'turn:turn.exemple.com:3478', username: '...', credential: '...' },
+/** Serveurs de secours si la fonction "serveurs-appel" ne répond pas (STUN seulement, sans relais) */
+const SERVEURS_ICE_SECOURS = [
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
 const DUREE_SONNERIE_MS = 35_000;   // au-delà : appel manqué
 const DELAI_COUPURE_MS = 12_000;    // connexion perdue depuis 12 s : on raccroche
+const DELAI_CONNEXION_MS = 20_000;  // décroché mais toujours pas de son au bout de 20 s : échec
+
+/* Liste des serveurs STUN/TURN, gardée 30 minutes (les identifiants du relais sont temporaires) */
+let serveursIce = null;
+async function obtenirServeursIce() {
+  if (serveursIce && serveursIce.expire > Date.now()) return serveursIce;
+  try {
+    const { data, error } = await sb().functions.invoke('serveurs-appel', { body: {} });
+    if (error || !Array.isArray(data?.iceServers)) throw new Error('réponse invalide');
+    serveursIce = { liste: data.iceServers, relais: data.relais || 'aucun', expire: Date.now() + 30 * 60_000 };
+  } catch {
+    serveursIce = { liste: SERVEURS_ICE_SECOURS, relais: 'aucun', expire: Date.now() + 60_000 };
+  }
+  return serveursIce;
+}
+
+/** Type d'un chemin réseau : "host" (même réseau), "srflx" (adresse publique), "relay" (relais TURN) */
+const typeCandidat = (texte) => / typ (\w+)/.exec(texte || '')?.[1] || 'inconnu';
 
 let monUuid = null;
 let ecoute = null;     // canal temps réel qui surveille les appels qui me concernent
@@ -67,6 +86,11 @@ async function brancher() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'appels', filter: `appele=eq.${uid}` }, (e) => surChangement(e.new))
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'appels', filter: `appelant=eq.${uid}` }, (e) => surChangement(e.new))
     .subscribe();
+  // Appels que J'AI lancés ou décrochés et restés ouverts (application fermée en plein appel) :
+  // ils ne peuvent plus être actifs, on les termine pour ne pas rester « déjà en ligne »
+  const { data: ouverts } = await sb().from('appels').select('id, appele, statut')
+    .or(`appelant.eq.${uid},and(appele.eq.${uid},statut.eq.en_cours)`).in('statut', ['sonne', 'en_cours']);
+  for (const o of ouverts || []) if (!appel) await sb().rpc('terminer_appel', { p_appel: o.id });
   // Un appel sonnait déjà à l'ouverture de l'application ?
   const { data: enCours } = await sb().from('appels').select('*').eq('appele', uid).eq('statut', 'sonne')
     .gt('cree_le', new Date(Date.now() - DUREE_SONNERIE_MS).toISOString()).limit(1);
@@ -94,6 +118,7 @@ async function surChangement(a) {
     if (Date.now() - new Date(a.cree_le).getTime() > DUREE_SONNERIE_MS) return; // trop ancien
     const p = await profilParUuid(a.appelant);
     appel = creerEtat(a.id, 'appele', { nom: p?.nom || 'Appel entrant', fonction: p?.fonction || '' });
+    appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
     afficherEcran('entrant');
     demarrerSonnerie('entrant');
     appel.minuteries.push(setTimeout(() => { if (appel?.etat === 'entrant') finir('Appel manqué'); }, DUREE_SONNERIE_MS));
@@ -116,7 +141,11 @@ async function surChangement(a) {
 
 /** État d'un appel */
 function creerEtat(id, role, autre) {
-  return { id, role, autre, etat: '', pc: null, canal: null, flux: null, debut: 0, muet: false, minuteries: [], candidatsEnAttente: [] };
+  return {
+    id, role, autre, etat: '', pc: null, canal: null, flux: null, debut: 0, muet: false, minuteries: [], candidatsEnAttente: [], ice: null,
+    // Diagnostic envoyé au serveur à la fin (aucune donnée personnelle : seulement des informations réseau)
+    diag: { navigateur: navigator.userAgent.slice(0, 160), reseau: navigator.connection?.effectiveType || '', relais: '', locaux: {}, distants: {}, etats: [], paire: '', octetsRecus: 0, signaux: {} },
+  };
 }
 
 /**
@@ -136,6 +165,7 @@ export async function lancerAppel(conversationId, autre) {
   }
   appel = creerEtat(id, 'appelant', autre);
   appel.flux = flux;
+  appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
   afficherEcran('sortant');
   demarrerSonnerie('sortant');
   rejoindreCanal();
@@ -180,6 +210,7 @@ function finir(message, { silencieux = false } = {}) {
   if (!appel) return;
   const a = appel;
   appel = null;
+  envoyerDiagnostic(a);
   arreterSonnerie();
   a.minuteries.forEach(clearTimeout);
   clearInterval(a.chrono);
@@ -231,14 +262,16 @@ function envoyerSignal(type, donnees) {
 
 async function surSignal(a, s) {
   if (appel !== a) return; // message d'un ancien appel
+  a.diag.signaux[s.type] = (a.diag.signaux[s.type] || 0) + 1;
+  if (s.type === 'ice' && s.candidat) { const t = typeCandidat(s.candidat.candidate); a.diag.distants[t] = (a.diag.distants[t] || 0) + 1; }
   try {
     if (s.type === 'pret' && a.role === 'appelant') {
       // L'appelé a décroché et nous écoute : on lui envoie notre « offre »
-      const pc = creerConnexion(a);
+      const pc = await creerConnexion(a);
       await pc.setLocalDescription(await pc.createOffer());
       envoyerSignal('offre', { sdp: pc.localDescription.toJSON() });
     } else if (s.type === 'offre' && a.role === 'appele') {
-      const pc = creerConnexion(a);
+      const pc = await creerConnexion(a);
       await pc.setRemoteDescription(s.sdp);
       await ajouterCandidatsEnAttente(a);
       await pc.setLocalDescription(await pc.createAnswer());
@@ -256,6 +289,7 @@ async function surSignal(a, s) {
     }
   } catch (err) {
     console.warn('Signal d\'appel non traité', err);
+    a.diag.erreur = String(err?.message || err).slice(0, 200);
   }
 }
 
@@ -263,12 +297,24 @@ async function ajouterCandidatsEnAttente(a) {
   for (const c of a.candidatsEnAttente.splice(0)) await a.pc.addIceCandidate(c).catch(() => {});
 }
 
-/** Connexion audio directe entre les deux appareils */
-function creerConnexion(a) {
-  const pc = new RTCPeerConnection({ iceServers: SERVEURS_ICE });
+/** Connexion audio entre les deux appareils (directe si possible, sinon par le relais TURN) */
+async function creerConnexion(a) {
+  if (a.pc) return a.pc; // une seule connexion par appel
+  const ice = await (a.ice || obtenirServeursIce());
+  a.diag.relais = ice.relais;
+  const pc = new RTCPeerConnection({ iceServers: ice.liste, iceCandidatePoolSize: 2 });
   a.pc = pc;
   a.flux.getTracks().forEach((t) => pc.addTrack(t, a.flux));
-  pc.onicecandidate = (e) => { if (e.candidate) envoyerSignal('ice', { candidat: e.candidate.toJSON() }); };
+  pc.onicecandidate = (e) => {
+    if (!e.candidate) return;
+    const t = e.candidate.type || typeCandidat(e.candidate.candidate);
+    a.diag.locaux[t] = (a.diag.locaux[t] || 0) + 1;
+    envoyerSignal('ice', { candidat: e.candidate.toJSON() });
+  };
+  pc.oniceconnectionstatechange = () => {
+    a.diag.etats.push(`ice:${pc.iceConnectionState}`);
+    if (pc.iceConnectionState === 'failed' && appel === a) echecConnexion(a);
+  };
   // Son de l'autre personne
   pc.ontrack = (e) => {
     let audio = document.getElementById('audio-appel');
@@ -277,25 +323,72 @@ function creerConnexion(a) {
       audio.setAttribute('playsinline', '');
       document.body.append(audio);
     }
-    audio.srcObject = e.streams[0];
-    audio.play().catch(() => {});
+    audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+    audio.play().catch(() => {
+      // Lecture bloquée par le navigateur : elle démarre au premier toucher de l'écran
+      a.diag.lectureBloquee = true;
+      toast('Touchez l\'écran pour entendre votre correspondant', 'info');
+      document.addEventListener('pointerdown', () => audio.play().catch(() => {}), { once: true });
+    });
   };
   let coupure = null;
   pc.onconnectionstatechange = () => {
+    a.diag.etats.push(pc.connectionState);
     if (appel !== a) return;
     if (pc.connectionState === 'connected') {
       clearTimeout(coupure);
-      if (!a.debut) demarrerChrono(a);
+      if (!a.debut) { demarrerChrono(a); verifierSon(a); }
       majEtat('en_ligne');
     } else if (pc.connectionState === 'disconnected') {
       majEtat('reconnexion');
       coupure = setTimeout(() => { if (appel === a) raccrocher(); }, DELAI_COUPURE_MS);
     } else if (pc.connectionState === 'failed') {
-      toast('Connexion audio impossible sur ce réseau', 'erreur');
-      raccrocher();
+      echecConnexion(a);
     }
   };
   return pc;
+}
+
+/** La connexion audio n'a pas pu s'établir : message clair, puis on raccroche */
+function echecConnexion(a) {
+  if (appel !== a) return;
+  a.diag.echec = true;
+  toast(a.diag.relais && a.diag.relais !== 'aucun'
+    ? 'Connexion audio impossible : réseau trop faible ou bloqué. Réessayez.'
+    : 'Connexion audio impossible : vos réseaux empêchent l\'appel direct (relais d\'appel non configuré).', 'erreur');
+  raccrocher();
+}
+
+/** Quelques secondes après la connexion : le son arrive-t-il vraiment ? (chemin utilisé, octets reçus) */
+function verifierSon(a) {
+  a.minuteries.push(setTimeout(async () => {
+    if (appel !== a || !a.pc) return;
+    await lireStatistiques(a);
+    if (!a.diag.octetsRecus) toast('Aucun son reçu de votre correspondant. Vérifiez son micro.', 'info');
+  }, 5000));
+}
+
+/** Lit le chemin réseau choisi et le volume de son reçu (pour le diagnostic) */
+async function lireStatistiques(a) {
+  try {
+    const stats = await a.pc.getStats();
+    let paire = null;
+    stats.forEach((r) => {
+      if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) a.diag.octetsRecus = r.bytesReceived || 0;
+      if (r.type === 'transport' && r.selectedCandidatePairId) paire = stats.get(r.selectedCandidatePairId);
+      if (!paire && r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') paire = r;
+    });
+    if (paire) a.diag.paire = `${stats.get(paire.localCandidateId)?.candidateType || '?'}/${stats.get(paire.remoteCandidateId)?.candidateType || '?'}`;
+  } catch { /* statistiques indisponibles */ }
+}
+
+/** Envoie le diagnostic de l'appel au serveur (visible par les développeurs dans la table "appels") */
+async function envoyerDiagnostic(a) {
+  try {
+    a.diag.duree = a.debut ? Math.round((Date.now() - a.debut) / 1000) : 0;
+    a.diag.etatFinal = a.etat;
+    await sb().rpc('noter_diagnostic_appel', { p_appel: a.id, p_infos: a.diag });
+  } catch { /* diagnostic perdu : sans gravité */ }
 }
 
 /* ------------------------------------------------------------------ */
@@ -333,6 +426,11 @@ function afficherEcran(etat) {
 /** Change l'état affiché et les boutons disponibles */
 function majEtat(etat) {
   if (!appel) return;
+  // Décroché : la connexion audio doit s'établir en moins de DELAI_CONNEXION_MS
+  if (etat === 'connexion' && appel.etat !== 'connexion') {
+    const a = appel;
+    a.minuteries.push(setTimeout(() => { if (appel === a && !a.debut) echecConnexion(a); }, DELAI_CONNEXION_MS));
+  }
   appel.etat = etat;
   const ecran = document.getElementById('appel-ecran');
   if (!ecran) return;
@@ -365,8 +463,10 @@ function basculerMuet() {
 function demarrerChrono(a) {
   a.debut = Date.now();
   const maj = () => {
+    const secondes = Math.round((Date.now() - a.debut) / 1000);
     const el = document.querySelector('#appel-ecran[data-etat="en_ligne"] #appel-etat');
-    if (el) el.textContent = formatDuree(Math.round((Date.now() - a.debut) / 1000));
+    if (el) el.textContent = formatDuree(secondes);
+    if (secondes % 4 === 3) lireStatistiques(a); // diagnostic tenu à jour pendant l'appel
   };
   maj();
   a.chrono = setInterval(maj, 1000);
