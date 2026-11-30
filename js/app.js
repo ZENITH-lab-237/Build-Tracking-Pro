@@ -389,6 +389,14 @@ async function demarrer() {
   window.addEventListener('btp:donnees-modifiees', () => majPastilleMessagerie());
   // Le serveur demande le code de double authentification (compte qui l'a activée) : écran du code
   window.addEventListener('btp:code-requis', () => router());
+  // Données reçues du serveur (modifiées par un autre téléphone) : l'écran est redessiné,
+  // sauf si la personne est en train de saisir (fenêtre ouverte, champ actif, rapport, messagerie)
+  window.addEventListener('btp:donnees-serveur', () => {
+    const saisie = document.querySelector('dialog[open]') || document.activeElement?.matches?.('input, textarea, select')
+      || /^#\/(rapport\/|messagerie|parametres)/.test(location.hash);
+    if (!saisie && auth.utilisateurCourant()) router();
+    majBadge();
+  });
   await router();
   // Démarrage réussi : on retire l'écran de secours (voir index.html)
   window.__btpDemarre = true;

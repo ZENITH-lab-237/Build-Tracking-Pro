@@ -6,7 +6,8 @@
  */
 
 import * as auth from '../auth.js';
-import { nombreEnAttente, synchroniser, simulerHorsLigne, simulationActive, estEnLigne } from '../sync.js';
+import { nombreEnAttente, synchroniser, simulerHorsLigne, simulationActive, estEnLigne, oublierSynchro } from '../sync.js';
+import { effacerDonneesLocales } from '../db.js';
 import { entreprise } from '../entreprise.js';
 import { VERSION_APP } from '../version.js';
 import { icone } from '../icones.js';
@@ -84,15 +85,28 @@ export async function afficher(conteneur) {
         <section class="carte">
           <h3>${icone('info', 18)} À propos</h3>
           <p>Build Tracking Pro (anciennement AGENTA BTP) · version ${esc(VERSION_APP)}</p>
-          <p class="aide">Prototype : les données restent sur cet appareil. Pour installer l'application : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
+          <p class="aide">Les données sont gardées sur le serveur (Supabase) et, chiffrées, sur cet appareil pour le travail hors ligne. Pour installer l'application : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
         </section>
       </div>
     </div>
   `;
 
   conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
+    // Audit A6 : à la déconnexion, les données de l'entreprise sont effacées de ce téléphone
+    // (elles sont sur le serveur et reviendront à la prochaine connexion en ligne).
+    // On ne le fait QUE si tout a été envoyé au serveur : aucune saisie ne doit être perdue.
+    const code = codeCourant();
+    const synchronise = serveur.dernierContact(code) > 0;
+    const attente = synchronise ? await nombreEnAttente() : 0;
+    if (synchronise && attente && !await confirmer(`${attente} saisie(s) ne sont pas encore envoyées au serveur. Elles resteront sur ce téléphone (chiffrées) jusqu'à la prochaine connexion. Se déconnecter quand même ?`, { ok: 'Se déconnecter' })) return;
     await auth.deconnecter();
-    allerA('#/');
+    if (synchronise && !attente) {
+      await effacerDonneesLocales(code);
+      oublierSynchro(code);
+      toast('Déconnecté. Les données ont été retirées de ce téléphone (elles restent sur le serveur).', 'info');
+    }
+    location.hash = '#/';
+    location.reload();
   });
 
   conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
