@@ -281,7 +281,7 @@ async function router() {
       await route.vue.afficher(conteneur, { ...params, query });
     } catch (err) {
       console.error(err);
-      conteneur.innerHTML = etatVide('critique', 'Une erreur est survenue', err.message);
+      conteneur.innerHTML = etatVide('critique', 'Une erreur est survenue', esc(err.message)); // message échappé (audit A9)
     }
     window.scrollTo(0, 0);
     return;
@@ -291,7 +291,7 @@ async function router() {
   conteneur.innerHTML = etatVide('recherche', 'Page introuvable', `<a href="${pageAccueil()}">Retour à l'accueil</a>`);
 }
 
-/** Bloc "état vide" réutilisable (aucune donnée, accès refusé...) */
+/** Bloc "état vide" réutilisable (aucune donnée, accès refusé...). ⚠️ "texte" est du HTML : y passer esc(...) pour tout texte venant des données. */
 export function etatVide(nomIcone, titre, texte = '') {
   return `<div class="vide">${icone(nomIcone, 32)}<strong>${esc(titre)}</strong>${texte ? `<p>${texte}</p>` : ''}</div>`;
 }

@@ -98,9 +98,13 @@ export async function connecter(identifiant, motDePasse, code) {
   if (!sb() || !navigator.onLine) return null;
   try {
     const { error } = await avecDelai(sb().auth.signInWithPassword({ email: emailPour(identifiant, code), password: motDePasse }));
+    // Compte DÉSACTIVÉ par la direction : on le signale (les données locales seront effacées)
+    if (error?.code === 'user_banned' || /banned/i.test(error?.message || '')) { connecte = false; return { desactive: true }; }
     if (error) { connecte = false; return null; }
     profil = await avecDelai(chargerProfil(code));
+    if (profil && profil.actif === false) { profil = null; connecte = false; return { desactive: true }; }
     connecte = Boolean(profil);
+    if (connecte) noterContact(code);
     await lireNiveau();
     if (connecte) annoncerConnexion();
     return profil;
@@ -110,6 +114,15 @@ export async function connecter(identifiant, motDePasse, code) {
   }
 }
 
+/**
+ * Dernier contact réussi avec le serveur, par entreprise (audit A6) : au-delà de 72 h sans contact,
+ * l'application exige une connexion en ligne avant de rouvrir les données de l'appareil.
+ */
+const cleContact = (code) => `btp_dernier_contact_${code}`;
+function noterContact(code) { localStorage.setItem(cleContact(code), String(Date.now())); }
+/** Date (ms) du dernier contact avec le serveur, ou 0 si jamais */
+export const dernierContact = (code) => Number(localStorage.getItem(cleContact(code)) || 0);
+
 /** Reprend la session serveur gardée sur l'appareil (au démarrage) */
 export async function restaurer(code) {
   if (!sb()) return null;
@@ -117,7 +130,9 @@ export async function restaurer(code) {
     const { data: { session } } = await sb().auth.getSession();
     if (!session) return null;
     profil = navigator.onLine ? await avecDelai(chargerProfil(code)) : null;
+    if (profil && profil.actif === false) { profil = null; connecte = false; return { desactive: true }; }
     connecte = Boolean(profil);
+    if (connecte) noterContact(code);
     await lireNiveau();
     if (connecte) annoncerConnexion();
     return profil;

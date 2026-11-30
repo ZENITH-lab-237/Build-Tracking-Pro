@@ -10,9 +10,14 @@
  * Chaque document possède un champ "id" unique.
  *
  * IMPORTANT : les autres fichiers ne doivent PAS appeler ce fichier directement,
- * sauf js/store.js. Ainsi, le jour où l'on passe à Firebase Firestore,
- * seul js/store.js (et ce fichier) seront à modifier.
+ * sauf js/store.js (et auth.js pour les comptes).
+ *
+ * CHIFFREMENT (v0.8, audit de sécurité) : chaque document est chiffré (AES-GCM) avant d'être
+ * écrit et déchiffré à la lecture, avec une clé propre à l'entreprise (voir js/chiffrement.js).
+ * Les documents écrits par les anciennes versions (non chiffrés) restent lisibles et sont
+ * chiffrés automatiquement à l'ouverture de la base.
  */
+import { cleDe, chiffrer, dechiffrer, estChiffre, effacerCle } from './chiffrement.js';
 
 /**
  * UNE BASE PAR ENTREPRISE CLIENTE : les données de deux entreprises ne se mélangent jamais.
@@ -74,7 +79,12 @@ function creerCollections(db) {
  * sans toucher à la base actuellement ouverte.
  *   donnees : { collection: [documents...] }
  */
-export function initialiserBase(code, donnees) {
+export async function initialiserBase(code, donnees) {
+  // Documents chiffrés AVANT la transaction (une transaction IndexedDB ne peut pas attendre)
+  const cle = await cleDe(nomBasePour(code));
+  const chiffres = {};
+  for (const nom of Object.keys(donnees)) chiffres[nom] = await Promise.all(donnees[nom].map((d) => chiffrer(cle, d)));
+  donnees = chiffres;
   return new Promise((resolve, reject) => {
     const requete = indexedDB.open(nomBasePour(code), VERSION_BASE);
     requete.onupgradeneeded = () => creerCollections(requete.result);
@@ -115,6 +125,7 @@ export function ouvrirBase() {
       // on ferme celle-ci pour ne pas bloquer la mise à jour.
       connexion.onversionchange = () => { connexion.close(); connexion = null; };
       resolve(connexion);
+      chiffrerAnciensDocuments(nomBase).catch((err) => console.warn('Chiffrement des anciens documents', err));
     };
     requete.onerror = () => reject(requete.error);
   });
@@ -135,19 +146,62 @@ async function operation(collection, mode, action) {
   });
 }
 
-/** Renvoie tous les documents d'une collection (tableau) */
-export function toutLire(collection) {
-  return operation(collection, 'readonly', (t) => t.getAll());
+/** Renvoie tous les documents d'une collection (tableau), déchiffrés */
+export async function toutLire(collection) {
+  const enregs = await operation(collection, 'readonly', (t) => t.getAll());
+  const cle = await cleDe(nomBase);
+  return Promise.all((enregs || []).map((e) => dechiffrer(cle, e)));
 }
 
-/** Renvoie un document par son id (ou undefined s'il n'existe pas) */
-export function lire(collection, id) {
-  return operation(collection, 'readonly', (t) => t.get(id));
+/** Renvoie un document par son id (ou undefined s'il n'existe pas), déchiffré */
+export async function lire(collection, id) {
+  const enreg = await operation(collection, 'readonly', (t) => t.get(id));
+  return enreg === undefined ? undefined : dechiffrer(await cleDe(nomBase), enreg);
 }
 
-/** Crée ou remplace un document (il doit avoir un champ id) */
-export function ecrire(collection, document) {
-  return operation(collection, 'readwrite', (t) => t.put(document));
+/** Crée ou remplace un document (il doit avoir un champ id). Il est chiffré avant l'écriture. */
+export async function ecrire(collection, document) {
+  const enreg = await chiffrer(await cleDe(nomBase), document);
+  return operation(collection, 'readwrite', (t) => t.put(enreg));
+}
+
+/** Chiffre les documents écrits en clair par les versions précédentes (une seule fois par base) */
+async function chiffrerAnciensDocuments(base) {
+  const repere = `btp_chiffre_${base}`;
+  if (localStorage.getItem(repere)) return;
+  const db = await ouvrirBase();
+  const cle = await cleDe(base);
+  for (const nom of COLLECTIONS) {
+    const enregs = await new Promise((resolve, reject) => {
+      const r = db.transaction(nom, 'readonly').objectStore(nom).getAll();
+      r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    });
+    const clairs = enregs.filter((e) => !estChiffre(e));
+    if (!clairs.length) continue;
+    const chiffres = await Promise.all(clairs.map((d) => chiffrer(cle, d)));
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(nom, 'readwrite');
+      chiffres.forEach((c) => tx.objectStore(nom).put(c));
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  }
+  localStorage.setItem(repere, new Date().toISOString());
+}
+
+/**
+ * EFFACE toutes les données de l'entreprise sur ce téléphone (audit A6) : la clé est détruite
+ * (les données deviennent illisibles immédiatement), puis la base elle-même est supprimée.
+ * Utilisé quand le compte est désactivé, ou après 72 h sans contact avec le serveur.
+ */
+export async function effacerDonneesLocales(code) {
+  const base = nomBasePour(code);
+  if (connexion && nomBase === base) { connexion.close(); connexion = null; }
+  await effacerCle(base);
+  localStorage.removeItem(`btp_chiffre_${base}`);
+  await new Promise((resolve) => {
+    const r = indexedDB.deleteDatabase(base);
+    r.onsuccess = r.onerror = r.onblocked = () => resolve();
+  });
 }
 
 /** Supprime un document par son id */

@@ -18,7 +18,7 @@
 import { randomBytes, randomInt, pbkdf2Sync } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-// Doit rester identique à js/auth.js (ITERATIONS_PBKDF2)
+// Peut être inférieur à js/auth.js (ITERATIONS_PBKDF2) : l'application recalcule l'empreinte à la 1re connexion
 const ITERATIONS = 100_000;
 
 /**

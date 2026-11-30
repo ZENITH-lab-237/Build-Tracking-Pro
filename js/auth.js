@@ -97,13 +97,17 @@ export const SEUILS_VALIDATION = {
 };
 
 /** Paramètres de sécurité */
-export const ITERATIONS_PBKDF2 = 100_000;      // doit rester identique au script de génération
+// 600 000 itérations : recommandation OWASP 2023 pour PBKDF2-SHA256 (audit A6). Les empreintes plus
+// anciennes (100 000) restent valables : elles sont recalculées à 600 000 à la connexion suivante.
+export const ITERATIONS_PBKDF2 = 600_000;
 const MAX_ECHECS = 5;                           // tentatives avant blocage
 const DUREE_BLOCAGE_MS = 5 * 60 * 1000;         // 5 minutes
 const DELAI_INACTIVITE_MS = 30 * 60 * 1000;     // déconnexion automatique après 30 min
 const DELAI_INACTIVITE_CONCEPTEUR_MS = 10 * 60 * 1000; // 10 min pour les concepteurs (comptes les plus sensibles)
 /** Délai d'inactivité avant déconnexion, selon le compte */
 const delaiInactivite = (u) => (u?.role === 'concepteur' ? DELAI_INACTIVITE_CONCEPTEUR_MS : DELAI_INACTIVITE_MS);
+const DUREE_MAX_SANS_SERVEUR_MS = 72 * 3600 * 1000; // audit A6 : 72 h hors ligne au maximum
+const MESSAGE_72H = 'Plus de 72 heures sans connexion au serveur : connectez-vous une fois avec du réseau pour continuer.';
 const MESSAGE_CONCEPTEUR_HORS_LIGNE = 'Ce compte se connecte uniquement en ligne (double authentification obligatoire). Vérifiez le réseau.';
 const LONGUEUR_MIN_MDP = 10;
 
@@ -260,6 +264,7 @@ export async function connecter(identifiant, motDePasse) {
   // S'il accepte, le compte est recopié sur l'appareil pour fonctionner ensuite sans réseau.
   if (!u || !u.mdp) {
     const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (p?.desactive) await compteDesactive();
     if (p && p.actif) {
       u = await copierCompteServeur(p, motDePasse);
     } else {
@@ -277,6 +282,7 @@ export async function connecter(identifiant, motDePasse) {
   // Mot de passe changé sur un AUTRE appareil : le serveur connaît le nouveau.
   if (!egal(calcule, u.mdp.hash)) {
     const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (p?.desactive) await compteDesactive();
     if (p && p.actif) { u = await copierCompteServeur(p, motDePasse, u); calcule = u.mdp.hash; }
   }
   if (!egal(calcule, u.mdp.hash)) {
@@ -300,6 +306,20 @@ export async function connecter(identifiant, motDePasse) {
     if (!p || !p.actif) { await tracerConnexion(u, false, id); throw new Error(MESSAGE_CONCEPTEUR_HORS_LIGNE); }
   }
 
+  // Hors ligne depuis plus de 72 h : une connexion au serveur est exigée (audit A6).
+  // (Seulement pour les comptes déjà connus du serveur : l'entreprise de démonstration reste utilisable hors ligne.)
+  if (!serveur.sessionOuverte()) {
+    const dernier = serveur.dernierContact(codeCourant());
+    if (dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) {
+      const p = await serveur.connecter(id, motDePasse, codeCourant());
+      if (p?.desactive) await compteDesactive();
+      if (!p) throw new Error(MESSAGE_72H);
+    }
+  }
+
+  // Empreinte ancienne (100 000 itérations) : recalculée au niveau actuel, le mot de passe étant connu ici
+  if ((u.mdp.iterations || 0) < ITERATIONS_PBKDF2) u = { ...u, mdp: await preparerMotDePasse(motDePasse) };
+
   // Succès : jeton de session aléatoire (empêche de "se connecter" en tapant juste un id)
   const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
   utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
@@ -308,7 +328,12 @@ export async function connecter(identifiant, motDePasse) {
   await tracerConnexion(u, true, id);
   // Session serveur (messagerie, comptes partagés), ouverte en arrière-plan pour ne pas
   // ralentir la connexion sur un réseau lent. Sans réseau, on continue sur l'appareil.
-  if (!serveur.estConnecte()) serveur.connecter(id, motDePasse, codeCourant());
+  // Si le serveur répond que le compte a été désactivé entre-temps : déconnexion et effacement.
+  if (!serveur.estConnecte()) {
+    serveur.connecter(id, motDePasse, codeCourant()).then(async (p) => {
+      if (p?.desactive) { await compteDesactive().catch(() => {}); location.reload(); }
+    });
+  }
   return utilisateur;
 }
 
@@ -325,6 +350,18 @@ async function copierCompteServeur(p, motDePasse, existant = null) {
   };
   await db.ecrire('utilisateurs', u);
   return u;
+}
+
+/**
+ * Compte désactivé par la direction (audit A6) : les données de l'entreprise sont EFFACÉES de ce
+ * téléphone (clé de chiffrement détruite puis base supprimée). Elles restent sur le serveur.
+ */
+async function compteDesactive() {
+  utilisateur = null;
+  localStorage.removeItem(cleSession());
+  await serveur.deconnecter();
+  await db.effacerDonneesLocales(codeCourant());
+  throw new Error('Ce compte a été désactivé par la direction. Les données de l\'entreprise ont été effacées de cet appareil.');
 }
 
 /** Déconnexion : on oublie l'utilisateur et on invalide le jeton */
@@ -351,6 +388,9 @@ export async function restaurerSession() {
       && Date.now() - session.derniereActivite < delaiInactivite(u);
     if (!valide) { localStorage.removeItem(cleSession()); return null; }
     const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
+    if (p?.desactive) { await compteDesactive().catch(() => {}); return null; }
+    const dernier = serveur.dernierContact(codeCourant());
+    if (!p && dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) { localStorage.removeItem(cleSession()); return null; }
     // Concepteur : sans session serveur valide, pas de reprise (nouvelle connexion en ligne obligatoire)
     if (enLigneObligatoire(u) && !p) { localStorage.removeItem(cleSession()); await serveur.deconnecter(); return null; }
     utilisateur = u;
