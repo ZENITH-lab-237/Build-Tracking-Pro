@@ -146,17 +146,38 @@ async function operation(collection, mode, action) {
   });
 }
 
+/**
+ * Déchiffre un enregistrement. S'il est ILLISIBLE (chiffré avec une clé perdue, par exemple par
+ * l'erreur de la version 0.8/0.9.1), il est retiré de l'appareil au lieu de bloquer l'application :
+ * les données de l'entreprise reviennent du serveur à la synchronisation suivante.
+ */
+async function dechiffrerOuRetirer(collection, cle, enreg) {
+  try {
+    return await dechiffrer(cle, enreg);
+  } catch {
+    console.warn(`Document illisible retiré de l'appareil : ${collection}/${enreg?.id}`);
+    // Les données de l'appareil sont INCOMPLÈTES : on les recevra toutes à nouveau du serveur, et on
+    // n'enverra jamais cette copie incomplète comme « première copie » (voir sync.js et seed.js).
+    localStorage.removeItem(`btp_curseur_sync_${codeDeLaBase()}`);
+    localStorage.setItem(`btp_donnees_illisibles_${codeDeLaBase()}`, new Date().toISOString());
+    await operation(collection, 'readwrite', (t) => t.delete(enreg.id)).catch(() => {});
+    return undefined;
+  }
+}
+/** Code entreprise de la base ouverte (inverse de nomBasePour) */
+const codeDeLaBase = () => (nomBase === BASE_HERITEE ? 'DEMO' : String(nomBase || '').replace('btp-entreprise-', ''));
+
 /** Renvoie tous les documents d'une collection (tableau), déchiffrés */
 export async function toutLire(collection) {
   const enregs = await operation(collection, 'readonly', (t) => t.getAll());
   const cle = await cleDe(nomBase);
-  return Promise.all((enregs || []).map((e) => dechiffrer(cle, e)));
+  return (await Promise.all((enregs || []).map((e) => dechiffrerOuRetirer(collection, cle, e)))).filter((d) => d !== undefined);
 }
 
 /** Renvoie un document par son id (ou undefined s'il n'existe pas), déchiffré */
 export async function lire(collection, id) {
   const enreg = await operation(collection, 'readonly', (t) => t.get(id));
-  return enreg === undefined ? undefined : dechiffrer(await cleDe(nomBase), enreg);
+  return enreg === undefined ? undefined : dechiffrerOuRetirer(collection, await cleDe(nomBase), enreg);
 }
 
 /** Crée ou remplace un document (il doit avoir un champ id). Il est chiffré avant l'écriture. */
@@ -166,9 +187,14 @@ export async function ecrire(collection, document) {
 }
 
 /** Chiffre les documents écrits en clair par les versions précédentes (une seule fois par base) */
+const chiffrementsEnCours = new Set();
 async function chiffrerAnciensDocuments(base) {
   const repere = `btp_chiffre_${base}`;
-  if (localStorage.getItem(repere)) return;
+  if (localStorage.getItem(repere) || chiffrementsEnCours.has(base)) return;
+  chiffrementsEnCours.add(base);
+  try { await chiffrerAnciensDocumentsUneFois(base, repere); } finally { chiffrementsEnCours.delete(base); }
+}
+async function chiffrerAnciensDocumentsUneFois(base, repere) {
   const db = await ouvrirBase();
   const cle = await cleDe(base);
   for (const nom of COLLECTIONS) {

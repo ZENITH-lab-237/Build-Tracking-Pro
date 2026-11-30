@@ -21,7 +21,10 @@
  */
 
 const BASE_CLES = 'btp-cles';
-const cles = new Map(); // nom de base -> CryptoKey (en mémoire pendant l'utilisation)
+// nom de base -> PROMESSE de la clé. On garde la promesse (et pas la clé) : si plusieurs parties de
+// l'application demandent la clé EN MÊME TEMPS au démarrage, elles attendent toutes la même, au lieu
+// d'en créer chacune une différente (erreur corrigée en 0.9.2 : données illisibles au redémarrage).
+const cles = new Map();
 
 /** Ouvre la petite base qui contient les clés */
 function ouvrirBaseCles() {
@@ -43,17 +46,23 @@ function requeteCles(mode, action) {
 }
 
 /** Clé de chiffrement d'une base (créée à la première utilisation) */
-export async function cleDe(nomBase) {
-  if (cles.has(nomBase)) return cles.get(nomBase);
-  let enreg = await requeteCles('readonly', (t) => t.get(nomBase));
-  if (!enreg) {
-    // extractable = false : la clé ne pourra jamais être lue, seulement utilisée
-    const cle = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    enreg = { base: nomBase, cle, creeLe: new Date().toISOString() };
-    await requeteCles('readwrite', (t) => t.put(enreg));
+export function cleDe(nomBase) {
+  if (!cles.has(nomBase)) {
+    const promesse = (async () => {
+      let enreg = await requeteCles('readonly', (t) => t.get(nomBase));
+      if (!enreg) {
+        // extractable = false : la clé ne pourra jamais être lue, seulement utilisée
+        const cle = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        enreg = { base: nomBase, cle, creeLe: new Date().toISOString() };
+        // add (et non put) : si un autre onglet a créé la clé entre-temps, on garde la SIENNE
+        try { await requeteCles('readwrite', (t) => t.add(enreg)); } catch { enreg = await requeteCles('readonly', (t) => t.get(nomBase)); }
+      }
+      return enreg.cle;
+    })();
+    cles.set(nomBase, promesse);
+    promesse.catch(() => cles.delete(nomBase)); // en cas d'échec, on réessaiera à la prochaine demande
   }
-  cles.set(nomBase, enreg.cle);
-  return enreg.cle;
+  return cles.get(nomBase);
 }
 
 /** Efface la clé d'une base : ses données deviennent illisibles pour toujours */

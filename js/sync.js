@@ -190,22 +190,36 @@ async function recevoir() {
  */
 async function premiereCopieSiBesoin() {
   if (localStorage.getItem(cleImport())) return;
+  // Données de l'appareil incomplètes (documents illisibles retirés) : surtout pas de copie vers le serveur
+  if (localStorage.getItem(`btp_donnees_illisibles_${codeCourant()}`)) return;
+  // Copie commencée par CE téléphone puis interrompue (application fermée, réseau coupé) : on la reprend
+  const enCours = localStorage.getItem(`btp_import_en_cours_${codeCourant()}`);
   const { data: nombre, error } = await serveur.sb().rpc('nombre_documents');
   if (error) throw error;
-  if (Number(nombre) > 0) { localStorage.setItem(cleImport(), 'serveur'); return; }
+  if (Number(nombre) > 0 && !enCours) { localStorage.setItem(cleImport(), 'serveur'); return; }
   if (serveur.monProfil()?.role !== 'dg') return; // un autre rôle attend que le DG fasse la copie
+  localStorage.setItem(`btp_import_en_cours_${codeCourant()}`, new Date().toISOString());
+  // Documents déjà copiés lors d'un essai précédent : on ne les renvoie pas
+  const { data: dejaLa } = await serveur.sb().from('documents').select('collection, id').eq('entreprise_code', codeCourant());
+  const deja = new Set((dejaLa || []).map((d) => `${d.collection}/${d.id}`));
   let copies = 0;
   for (const nom of COLLECTIONS_SERVEUR) {
     for (const doc of await db.toutLire(nom)) {
+      if (deja.has(`${nom}/${doc.id}`)) continue;
       const { data, error: e } = await serveur.sb().rpc('enregistrer_document', {
         p_collection: nom, p_id: doc.id, p_donnees: doc, p_version_base: 0, p_supprime: false, p_import: true,
       });
-      if (e) { console.warn('Copie refusée', nom, doc.id, e.message); continue; }
+      if (e) {
+        if (!['42501', '22023', '23514', 'P0001'].includes(e.code)) throw e; // réseau coupé : on reprendra plus tard
+        console.warn('Copie refusée', nom, doc.id, e.message);
+        continue;
+      }
       await db.ecrire(nom, { ...doc, _version: data.version });
       copies += 1;
     }
   }
   localStorage.setItem(cleImport(), new Date().toISOString());
+  localStorage.removeItem(`btp_import_en_cours_${codeCourant()}`);
   if (copies) toast(`${copies} document(s) de cet appareil copiés sur le serveur`, 'info');
 }
 
@@ -213,6 +227,7 @@ async function premiereCopieSiBesoin() {
 export function oublierSynchro(code = codeCourant()) {
   localStorage.removeItem(`btp_curseur_sync_${code}`);
   localStorage.removeItem(`btp_import_fait_${code}`);
+  localStorage.removeItem(`btp_import_en_cours_${code}`);
 }
 
 /* ------------------------------------------------------------------ */

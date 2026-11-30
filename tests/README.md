@@ -11,6 +11,7 @@ se connecte avec différents comptes et vérifie que **chaque rôle ne voit et n
 | `serveur-messagerie-concepteurs.test.js` | démonstration + production | Messagerie temps réel entre deux téléphones, file hors ligne, espace concepteurs (double authentification), maison mère et filiale, « Direction du groupe » |
 | `serveur-appels.test.js` | démonstration | Appels vocaux entre deux téléphones : accepté, refusé, manqué, appel hors règles refusé par le serveur |
 | `serveur-securite.test.js` | démonstration + production | Corrections de l'audit (lot 1) : accès support accordé par le DG, journal d'audit, pièces jointes contrôlées, mot de passe temporaire, présence privée, double authentification au choix |
+| `mise-a-jour.test.js` | démonstration | Téléphone utilisé avec une ancienne version, puis mis à jour : l'application doit démarrer (voir l'en-tête du fichier) |
 | `serveur-modules-metier.test.js` | démonstration | Modules métier sur le serveur : chaque rôle ne reçoit que ses chantiers, marges invisibles, seuils de validation, refus annulé sur le téléphone, temps réel, conflits, effacement à la déconnexion |
 
 ## Lancer les tests

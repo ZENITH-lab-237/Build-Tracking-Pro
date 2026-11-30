@@ -169,5 +169,11 @@ export async function chargerSiPremierLancement(code) {
   if (code !== 'DEMO') return;
   const existants = await db.toutLire('utilisateurs');
   const versionLocale = Number(localStorage.getItem('btp_version_demo') || 0);
-  if (!existants.length || versionLocale < VERSION_DEMO) await chargerDonneesDemo();
+  // Documents illisibles retirés (erreur de chiffrement des versions 0.8 à 0.9.1) : la démonstration
+  // est rechargée en entier, pour ne jamais travailler (ni copier sur le serveur) des données incomplètes
+  const incompletes = localStorage.getItem('btp_donnees_illisibles_DEMO');
+  if (!existants.length || versionLocale < VERSION_DEMO || incompletes) {
+    await chargerDonneesDemo();
+    localStorage.removeItem('btp_donnees_illisibles_DEMO');
+  }
 }
