@@ -231,7 +231,14 @@ function finir(message, { silencieux = false } = {}) {
 /** Demande l'accès au micro (avec réduction d'écho et de bruit : utile sur les chantiers) */
 async function ouvrirMicro() {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // Anti-écho : on EXIGE l'annulation d'écho ("exact") quand le téléphone la propose ; sinon on la demande
+    // simplement. Mono et 48 kHz : le format que l'annulation d'écho de Chrome traite le mieux.
+    const voix = { noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 };
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...voix, echoCancellation: { exact: true } } });
+    } catch {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...voix, echoCancellation: true } });
+    }
   } catch {
     toast('Micro refusé : autorisez le micro pour cette application dans le navigateur.', 'erreur');
     return null;
@@ -305,6 +312,9 @@ async function creerConnexion(a) {
   const pc = new RTCPeerConnection({ iceServers: ice.liste, iceCandidatePoolSize: 2 });
   a.pc = pc;
   a.flux.getTracks().forEach((t) => pc.addTrack(t, a.flux));
+  // Diagnostic : l'annulation d'écho est-elle VRAIMENT active sur ce téléphone ?
+  const reglages = a.flux.getAudioTracks()[0]?.getSettings?.() || {};
+  a.diag.micro = { antiEcho: reglages.echoCancellation, bruit: reglages.noiseSuppression, gain: reglages.autoGainControl, canaux: reglages.channelCount };
   pc.onicecandidate = (e) => {
     if (!e.candidate) return;
     const t = e.candidate.type || typeCandidat(e.candidate.candidate);
@@ -324,6 +334,7 @@ async function creerConnexion(a) {
       document.body.append(audio);
     }
     audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+    audio.volume = 0.85; // un peu moins fort : moins de son renvoyé vers le micro (écho)
     audio.play().catch(() => {
       // Lecture bloquée par le navigateur : elle démarre au premier toucher de l'écran
       a.diag.lectureBloquee = true;
