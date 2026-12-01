@@ -8,8 +8,29 @@ Deux projets séparés (audit A5 : ne jamais mélanger essais et vraies données
 | `build-tracking-pro-test` (**démonstration**) | `jpuzsctvpphqaghncjvc` | Entreprise fictive DEMO (20 comptes du PDF de démonstration) |
 
 L'application choisit le serveur selon le code entreprise (`js/serveur.js`, `projetPour`). Le projet de
-démonstration a les mêmes migrations (0001 à 0007) ; sa fonction `gerer-comptes` n'a pas les actions des
+démonstration a les mêmes migrations (0001 à 0008) ; sa fonction `gerer-comptes` n'a pas les actions des
 concepteurs (pas d'espace concepteurs en démonstration).
+
+## Cloudflare autour de Supabase (version 0.10) — À CONFIGURER
+
+**Anti-robot Turnstile** (widget « Build Tracking Pro », clé publique dans `js/antirobot.js`,
+domaines : `zenith-lab-237.github.io`, `localhost`) :
+- écran « code entreprise » : fonction `code-entreprise` (sans connexion, `verify_jwt = false`). La fonction
+  SQL `entreprise_existe` n'est plus appelable par le téléphone (migration 0008) ;
+- connexion : vérifiée par Supabase Auth lui-même.
+
+Réglages (production seulement ; la démonstration n'utilise pas l'anti-robot) :
+1. Cloudflare → Turnstile → « Build Tracking Pro » → Settings : copier la **Secret key**.
+2. Supabase (production) → Edge Functions → Secrets : `TURNSTILE_SECRET` = cette clé.
+3. Supabase (production) → Authentication → Attack Protection → **Enable Captcha protection**,
+   fournisseur **Turnstile**, même clé secrète.
+Après l'étape 3, les tests `serveur-*` qui se connectent en production (comptes concepteurs) échouent
+(un navigateur automatique est reconnu comme robot) : désactiver le captcha le temps des tests.
+
+**Sauvegarde de nuit dans R2** (`.github/workflows/sauvegarde-nuit.yml`, chaque nuit à 3 h 17, Douala) :
+compartiment `btp-sauvegardes` (juridiction UE), copies chiffrées protégées 30 jours puis effacées à 90 jours.
+Secrets GitHub à créer : `BASE_URL_PRODUCTION`, `PHRASE_SAUVEGARDE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY` (clé R2 « Object Read & Write » limitée au compartiment `btp-sauvegardes`).
 
 ## Modules métier sur le serveur (version 0.9)
 
@@ -116,6 +137,7 @@ Requête utile : `select cree_le, statut, diagnostic from appels order by cree_l
 - `migrations/0006_double_auth_au_choix.sql` : double authentification au choix, exigée par le serveur (0.8).
 - `migrations/0007_modules_metier_serveur.sql` : modules métier sur le serveur, alerte « nouvel appareil » (0.9).
 - `functions/serveurs-appel/index.ts` : serveurs STUN/TURN pour les appels (clés du relais en secrets).
+- `functions/code-entreprise/index.ts` : écran « code entreprise » avec anti-robot Turnstile (v0.10).
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

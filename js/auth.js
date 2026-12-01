@@ -108,6 +108,7 @@ const DELAI_INACTIVITE_CONCEPTEUR_MS = 10 * 60 * 1000; // 10 min pour les concep
 const delaiInactivite = (u) => (u?.role === 'concepteur' ? DELAI_INACTIVITE_CONCEPTEUR_MS : DELAI_INACTIVITE_MS);
 const DUREE_MAX_SANS_SERVEUR_MS = 72 * 3600 * 1000; // audit A6 : 72 h hors ligne au maximum
 const MESSAGE_72H = 'Plus de 72 heures sans connexion au serveur : connectez-vous une fois avec du réseau pour continuer.';
+const MESSAGE_ANTIROBOT = 'La vérification anti-robot de Cloudflare n\'a pas abouti. Vérifiez le réseau, rechargez la page puis réessayez.';
 const MESSAGE_CONCEPTEUR_HORS_LIGNE = 'Ce compte se connecte uniquement en ligne (double authentification obligatoire). Vérifiez le réseau.';
 const LONGUEUR_MIN_MDP = 10;
 
@@ -265,6 +266,7 @@ export async function connecter(identifiant, motDePasse) {
   if (!u || !u.mdp) {
     const p = await serveur.connecter(id, motDePasse, codeCourant());
     if (p?.desactive) await compteDesactive();
+    if (p?.antirobot) throw new Error(MESSAGE_ANTIROBOT);
     if (p && p.actif) {
       u = await copierCompteServeur(p, motDePasse);
     } else {
@@ -303,6 +305,7 @@ export async function connecter(identifiant, motDePasse) {
   // concepteurs). Le code de double authentification est demandé à l'écran suivant.
   if (enLigneObligatoire(u) && !serveur.sessionOuverte()) {
     const p = await serveur.connecter(id, motDePasse, codeCourant());
+    if (p?.antirobot) throw new Error(MESSAGE_ANTIROBOT);
     if (!p || !p.actif) { await tracerConnexion(u, false, id); throw new Error(MESSAGE_CONCEPTEUR_HORS_LIGNE); }
   }
 
@@ -313,6 +316,7 @@ export async function connecter(identifiant, motDePasse) {
     if (dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) {
       const p = await serveur.connecter(id, motDePasse, codeCourant());
       if (p?.desactive) await compteDesactive();
+      if (p?.antirobot) throw new Error(MESSAGE_ANTIROBOT);
       if (!p) throw new Error(MESSAGE_72H);
     }
   }

@@ -3,8 +3,9 @@
 # scripts/sauvegarder-base.sh — Copie de sauvegarde CHIFFRÉE de la base Supabase (audit, P0).
 #
 # L'offre gratuite de Supabase ne donne pas de sauvegarde que l'on peut restaurer soi-même.
-# Ce script en fait une : à lancer chaque semaine sur l'ordinateur d'un concepteur (ou par une
-# tâche planifiée), puis ranger le fichier .gpg ailleurs que chez Supabase (disque, autre service).
+# Ce script en fait une. Depuis la v0.10 il tourne CHAQUE NUIT tout seul (GitHub Actions,
+# .github/workflows/sauvegarde-nuit.yml) et la copie part dans Cloudflare R2 (Europe).
+# On peut aussi le lancer à la main sur l'ordinateur d'un concepteur.
 #
 # Prérequis : pg_dump (paquet postgresql-client 17) et gpg.
 # Variable : BASE_URL = chaîne de connexion de la base (Supabase → Project Settings → Database →
@@ -28,8 +29,15 @@ fi
 
 fichier="sauvegarde-$(date +%Y-%m-%d).sql.gpg"
 # Schémas de l'application + comptes (auth). Le stockage des fichiers (pièces jointes) se sauvegarde à part.
-pg_dump "$BASE_URL" --no-owner --no-privileges --schema=public --schema=private --schema=auth \
-  | gpg --symmetric --cipher-algo AES256 --output "$fichier"
+# Phrase de passe : demandée à l'écran, ou lue dans PHRASE_SAUVEGARDE (tâche automatique de nuit)
+if [ -n "${PHRASE_SAUVEGARDE:-}" ]; then
+  pg_dump "$BASE_URL" --no-owner --no-privileges --schema=public --schema=private --schema=auth \
+    | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --output "$fichier" \
+      3<<<"$PHRASE_SAUVEGARDE"
+else
+  pg_dump "$BASE_URL" --no-owner --no-privileges --schema=public --schema=private --schema=auth \
+    | gpg --symmetric --cipher-algo AES256 --output "$fichier"
+fi
 
 echo "Sauvegarde chiffrée : $fichier ($(du -h "$fichier" | cut -f1))"
 echo "À ranger hors de Supabase. Ne jamais la laisser dans le dossier du dépôt."

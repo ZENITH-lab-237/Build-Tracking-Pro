@@ -180,8 +180,10 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
 
   // v0.6 : une entreprise cliente (DEMO) n'accède jamais à l'espace concepteurs
   await connecter('dg'); await page.waitForSelector('#entete:not([hidden])');
-  await page.goto(URL0 + '#/plateforme'); await page.waitForTimeout(300);
-  verif((await txt()).includes('Accès réservé'), 'DEMO : espace concepteurs refusé');
+  // (on attend que l'écran d'accueil soit affiché, sinon il remplace l'écran demandé juste après)
+  await page.waitForTimeout(800); await page.goto(URL0 + '#/plateforme');
+  const refuse = await page.waitForFunction(() => document.querySelector('#app')?.innerText.includes('Accès réservé'), null, { timeout: 5000 }).then(() => true, () => false);
+  verif(refuse, 'DEMO : espace concepteurs refusé');
   await deconnecter();
 
   // Blocage après 5 échecs

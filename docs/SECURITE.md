@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.9)
+# Sécurité de Build Tracking Pro (état de la version 0.10)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -37,6 +37,9 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 
 - Politique de sécurité du contenu (CSP) : aucun script écrit dans la page, seuls l'application et les
   serveurs Supabase sont autorisés. Textes saisis par les utilisateurs toujours « échappés » avant affichage.
+- Anti-robot Cloudflare Turnstile sur l'écran « code entreprise » et la connexion (v0.10), en plus de la
+  limite de 20 essais par adresse IP et du blocage après 5 échecs.
+- Sauvegarde chiffrée CHAQUE NUIT dans Cloudflare R2 (Europe), copies non effaçables pendant 30 jours (v0.10).
 - Fichier `_headers` prêt pour un hébergement avec en-têtes (anti-clickjacking, HSTS...).
 - Contrôles automatiques sur GitHub (`.github/workflows/securite.yml`) et tests de bout en bout (`tests/`).
 
@@ -46,7 +49,8 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 |---|---|---|
 | Passer le dépôt GitHub en **privé** et héberger l'application sur **Cloudflare Pages** (avec `_headers`) | Concepteurs | Gratuit (GitHub Pages ne fonctionne pas avec un dépôt privé gratuit) |
 | Offre **Supabase Pro** avant les vraies données (sauvegardes quotidiennes, protection des mots de passe divulgués, durée de session limitée, pas de mise en pause) | Concepteurs | ≈ 25 $/mois |
-| Sauvegarde chiffrée hebdomadaire (`scripts/sauvegarder-base.sh`) + essai de restauration chaque trimestre | Concepteurs | Gratuit |
+| Créer les 5 secrets GitHub de la sauvegarde de nuit (voir `supabase/README.md`) + essai de restauration chaque trimestre | Concepteurs | Gratuit (R2 ≤ 10 Go) |
+| Turnstile : mettre la clé secrète dans Supabase (fonction + Authentication → Attack Protection) | Concepteurs | Gratuit |
 | Double authentification sur GitHub, Supabase, Cloudflare et les e-mails des concepteurs | Chaque concepteur | Gratuit |
 | Faire configurer la double authentification par NGEB et KNH | NGEB, KNH | Gratuit |
 | Relais d'appel pour la démonstration : ajouter `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` dans les secrets du projet `build-tracking-pro-test` | Concepteurs | Gratuit |

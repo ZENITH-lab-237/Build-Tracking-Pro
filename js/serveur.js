@@ -19,6 +19,7 @@
  * serveur "gerer-comptes" (supabase/functions/gerer-comptes).
  */
 
+import { jetonAntiRobot } from './antirobot.js';
 import { codeCourant } from './plateforme.js';
 
 /**
@@ -28,8 +29,10 @@ import { codeCourant } from './plateforme.js';
  * Le choix se fait par le code entreprise. Chaque serveur a sa propre session sur le téléphone.
  */
 export const PROJETS = {
-  production: { url: 'https://trecjiqogwlsbirccqan.supabase.co', cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi', session: 'btp-serveur-session' },
-  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo' },
+  // antirobot : la connexion et l'écran du code entreprise demandent un jeton Cloudflare Turnstile
+  // (vérifié par le serveur quand la clé secrète y est configurée). Pas sur le serveur de démonstration.
+  production: { url: 'https://trecjiqogwlsbirccqan.supabase.co', cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi', session: 'btp-serveur-session', antirobot: true },
+  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo', antirobot: false },
 };
 /** Serveur d'une entreprise (DEMO -> démonstration, toutes les autres -> production) */
 export const projetPour = (code) => (code === 'DEMO' ? PROJETS.demonstration : PROJETS.production);
@@ -113,7 +116,14 @@ async function chargerProfil(code) {
 export async function connecter(identifiant, motDePasse, code) {
   if (!sb() || !navigator.onLine) return null;
   try {
-    const { error } = await avecDelai(sb().auth.signInWithPassword({ email: emailPour(identifiant, code), password: motDePasse }));
+    // Jeton anti-robot (Cloudflare Turnstile), exigé par le serveur de production quand la
+    // « Captcha protection » de Supabase Auth est activée. Un jeton neuf à chaque essai.
+    const captchaToken = projetPour(code).antirobot ? await jetonAntiRobot('connexion') : '';
+    const { error } = await avecDelai(sb().auth.signInWithPassword({
+      email: emailPour(identifiant, code), password: motDePasse, ...(captchaToken ? { options: { captchaToken } } : {}),
+    }), 30000);
+    // Refus de l'anti-robot : on le dit (sinon la personne croirait son mot de passe faux)
+    if (error && (error.code === 'captcha_failed' || /captcha/i.test(error.message || ''))) { connecte = false; return { antirobot: true }; }
     // Compte DÉSACTIVÉ par la direction : on le signale (les données locales seront effacées)
     if (error?.code === 'user_banned' || /banned/i.test(error?.message || '')) { connecte = false; return { desactive: true }; }
     if (error) { connecte = false; return null; }
@@ -175,15 +185,20 @@ export async function changerMotDePasse(nouveau) {
 
 /**
  * Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable)
- * Le serveur limite les essais (20 par adresse et par 10 minutes) : il renvoie alors { erreur }.
+ * Passe par la fonction serveur « code-entreprise » (v0.10) qui vérifie d'abord le jeton anti-robot,
+ * puis limite les essais (20 par adresse et par 10 minutes). Refus : { erreur }.
  */
 export async function entrepriseExiste(code) {
   if (!sb(code) || !navigator.onLine) return null;
   try {
-    const { data, error } = await avecDelai(sb(code).rpc('entreprise_existe', { p_code: code }));
-    if (error?.code === 'P0001') return { erreur: error.message };
-    if (error) return null;
-    return data?.[0] || false;
+    const jeton = projetPour(code).antirobot ? await jetonAntiRobot('code') : '';
+    const { data, error } = await avecDelai(sb(code).functions.invoke('code-entreprise', { body: { code, jeton } }), 30000);
+    if (error) {
+      let message = '';
+      try { message = (await error.context.json()).erreur || ''; } catch { /* réponse non lisible */ }
+      return message ? { erreur: message } : null;
+    }
+    return data?.entreprise || false;
   } catch {
     return null;
   }

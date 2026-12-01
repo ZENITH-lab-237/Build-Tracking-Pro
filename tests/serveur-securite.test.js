@@ -68,8 +68,13 @@ function totp(secret) {
   /* ---------- A11 : l'écran du code ne donne plus la raison sociale ---------- */
   const X = await telephone('X');
   await X.goto(URL0); await X.waitForSelector('#form-code');
-  const ex = await X.evaluate(async () => ({ data: (await (await import('./js/serveur.js')).sb('DEMO').rpc('entreprise_existe', { p_code: 'DEMO' })).data }));
-  verif(ex.data?.[0]?.sigle && !('raison_sociale' in (ex.data?.[0] || {})), 'A11 : entreprise_existe sans raison sociale');
+  const ex = await X.evaluate(async () => {
+    const s = await import('./js/serveur.js');
+    const direct = await s.sb('DEMO').rpc('entreprise_existe', { p_code: 'DEMO' });
+    return { e: await s.entrepriseExiste('DEMO'), directRefuse: Boolean(direct.error) };
+  });
+  verif(ex.e?.sigle && !('raison_sociale' in (ex.e || {})), 'A11 : code entreprise sans raison sociale (fonction « code-entreprise »)');
+  verif(ex.directRefuse, 'v0.10 : la fonction SQL entreprise_existe n\'est plus appelable directement (anti-robot)');
 
   /* ---------- Présence privée : refusée sans connexion ---------- */
   const presence = await X.evaluate(async () => {
