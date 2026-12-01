@@ -317,13 +317,16 @@ export function allerA(hash) {
  */
 function enregistrerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+  // Noté AVANT l'enregistrement : à la toute première visite il n'y a pas encore de version
+  // installée (le nouveau service worker prend la main tout de suite, sans être une « mise à jour »)
+  const dejaInstallee = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     if (!reg) return;
     reg.addEventListener('updatefound', () => {
       const nouveau = reg.installing;
       nouveau?.addEventListener('statechange', () => {
         // "controller" existe : une ancienne version tournait déjà, c'est donc une mise à jour
-        if (nouveau.state === 'activated' && navigator.serviceWorker.controller) {
+        if (nouveau.state === 'activated' && dejaInstallee) {
           document.getElementById('bandeau-maj').hidden = false;
         }
       });
