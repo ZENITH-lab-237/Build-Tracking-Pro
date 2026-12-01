@@ -8,8 +8,9 @@
  * délivre un JETON à usage unique. Le serveur le fait vérifier par Cloudflare avant de répondre :
  *   - connexion : vérifié par Supabase Auth lui-même (« Captcha protection » activée dans Supabase) ;
  *   - code entreprise : vérifié par la fonction serveur « code-entreprise ».
- * Si Cloudflare n'a besoin d'aucune action, la personne ne voit rien. Sinon, une case
- * « Je suis humain » s'affiche en bas de l'écran.
+ * Depuis la v0.10.1 le cadre Cloudflare est TOUJOURS affiché pendant la vérification (en bas de
+ * l'écran) : « Vérification… » puis « Réussi » ; si Cloudflare a un doute, il demande de cocher
+ * la case « Je suis humain ». C'est Cloudflare qui décide s'il faut cocher, pas l'application.
  *
  * Hors ligne, ou si Cloudflare ne répond pas, on renvoie un jeton vide : l'application continue
  * (la connexion locale sur le téléphone n'a pas besoin du serveur) ; c'est le serveur qui refusera
@@ -52,6 +53,7 @@ function zone() {
     z.id = 'zone-antirobot';
     z.className = 'zone-antirobot';
     z.setAttribute('aria-live', 'polite');
+    z.setAttribute('aria-label', 'Vérification anti-robot Cloudflare');
     document.body.appendChild(z);
   }
   return z;
@@ -72,12 +74,13 @@ export async function jetonAntiRobot(action = 'connexion') {
   let id = null;
   try {
     return await new Promise((resoudre) => {
-      const fin = (jeton) => { clearTimeout(minuterie); resoudre(jeton || ''); };
+      // Jeton obtenu : on laisse « Réussi » affiché un instant avant de continuer
+      const fin = (jeton) => { clearTimeout(minuterie); setTimeout(() => resoudre(jeton || ''), jeton ? 900 : 0); };
       let minuterie = setTimeout(() => fin(''), DELAI_MS);
       id = ts.render(cadre, {
         sitekey: CLE_SITE_TURNSTILE,
         action,
-        appearance: 'interaction-only', // invisible sauf si Cloudflare demande une action
+        appearance: 'always', // cadre visible : la personne voit la vérification anti-robot
         language: 'fr',
         'refresh-expired': 'never',
         callback: (jeton) => fin(jeton),
