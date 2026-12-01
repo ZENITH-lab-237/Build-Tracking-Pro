@@ -1,0 +1,89 @@
+# Sauvegarde CHIFFRÉE de la base de production, chaque nuit, dans Cloudflare R2 (Europe) — v0.10.
+#
+# Répond à l'urgence « copie de secours hors de Supabase » (audit, P0 ; cours Cloudflare, Partie 4).
+#   1. pg_dump de la base (schémas public, private, auth) ;
+#   2. chiffrement AES-256 (gpg) AVANT l'envoi : Cloudflare ne voit jamais les données en clair ;
+#   3. contrôle : la copie se déchiffre et contient bien les tables de l'application ;
+#   4. envoi dans le compartiment R2 « btp-sauvegardes » (juridiction UE).
+# Côté Cloudflare : chaque copie est PROTÉGÉE 30 jours (impossible à effacer, même avec la clé)
+# puis supprimée automatiquement au bout de 90 jours.
+#
+# Secrets à créer dans GitHub (Settings → Secrets and variables → Actions) — jamais dans le code :
+#   BASE_URL_PRODUCTION   chaîne de connexion Supabase (mode « Session », avec le mot de passe de la base)
+#   PHRASE_SAUVEGARDE     phrase de passe de chiffrement (copie dans le gestionnaire de mots de passe !)
+#   R2_ACCOUNT_ID         identifiant du compte Cloudflare
+#   R2_ACCESS_KEY_ID      clé d'accès R2 limitée au seul compartiment « btp-sauvegardes »
+#   R2_SECRET_ACCESS_KEY  secret de cette clé
+#
+# Restaurer (sur le projet de TEST d'abord) : voir l'en-tête de scripts/sauvegarder-base.sh.
+name: Sauvegarde de nuit
+
+on:
+  schedule:
+    - cron: '17 2 * * *'   # 2 h 17 UTC = 3 h 17 à Douala
+  workflow_dispatch:        # bouton « Run workflow » pour une sauvegarde immédiate
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sauvegarde
+  cancel-in-progress: false
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets présents ?
+        env:
+          BASE_URL: ${{ secrets.BASE_URL_PRODUCTION }}
+          PHRASE: ${{ secrets.PHRASE_SAUVEGARDE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          manque=0
+          for v in BASE_URL PHRASE R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+            [ -n "${!v}" ] || { echo "::error::Secret manquant : $v (voir l'en-tête de ce fichier)"; manque=1; }
+          done
+          exit $manque
+
+      - name: Outils PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Copie chiffrée de la base
+        env:
+          BASE_URL: ${{ secrets.BASE_URL_PRODUCTION }}
+          PHRASE_SAUVEGARDE: ${{ secrets.PHRASE_SAUVEGARDE }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sauvegarde" && cd "$RUNNER_TEMP/sauvegarde"
+          bash "$GITHUB_WORKSPACE/scripts/sauvegarder-base.sh"
+          f=$(ls sauvegarde-*.sql.gpg)
+          # Contrôle : la copie se déchiffre et contient les tables principales
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 -d "$f" 3<<<"$PHRASE_SAUVEGARDE" 2>/dev/null > controle.sql
+          for t in entreprises profils documents messages journal_audit; do
+            grep -q "CREATE TABLE public.$t " controle.sql || { echo "::error::Table $t absente de la copie"; exit 1; }
+          done
+          echo "Copie vérifiée : $(du -h "$f" | cut -f1) chiffrés, $(grep -c '^COPY ' controle.sql) tables copiées"
+          shred -u controle.sql
+          echo "FICHIER=$RUNNER_TEMP/sauvegarde/$f" >> "$GITHUB_ENV"
+
+      - name: Envoi dans Cloudflare R2 (Europe)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          nom="production/$(date -u +%Y/%m)/$(basename "$FICHIER" .sql.gpg)-$(date -u +%H%M).sql.gpg"
+          aws s3 cp "$FICHIER" "s3://btp-sauvegardes/$nom" --endpoint-url "https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com" --only-show-errors
+          echo "Envoyée : $nom"
+          shred -u "$FICHIER"

@@ -42,10 +42,11 @@ const DELAI_CONNEXION_MS = 20_000;  // décroché mais toujours pas de son au bo
 
 /* Liste des serveurs STUN/TURN, gardée 30 minutes (les identifiants du relais sont temporaires) */
 let serveursIce = null;
-async function obtenirServeursIce() {
-  if (serveursIce && serveursIce.expire > Date.now()) return serveursIce;
+async function obtenirServeursIce(appelId) {
+  if (serveursIce && serveursIce.relais !== 'refuse' && serveursIce.expire > Date.now()) return serveursIce;
   try {
-    const { data, error } = await sb().functions.invoke('serveurs-appel', { body: {} });
+    // Le serveur ne donne le relais que pour un appel en cours (identifiant de l'appel obligatoire)
+    const { data, error } = await sb().functions.invoke('serveurs-appel', { body: { appel: appelId } });
     if (error || !Array.isArray(data?.iceServers)) throw new Error('réponse invalide');
     serveursIce = { liste: data.iceServers, relais: data.relais || 'aucun', expire: Date.now() + 30 * 60_000 };
   } catch {
@@ -118,7 +119,7 @@ async function surChangement(a) {
     if (Date.now() - new Date(a.cree_le).getTime() > DUREE_SONNERIE_MS) return; // trop ancien
     const p = await profilParUuid(a.appelant);
     appel = creerEtat(a.id, 'appele', { nom: p?.nom || 'Appel entrant', fonction: p?.fonction || '' });
-    appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
+    appel.ice = obtenirServeursIce(appel.id); // préparé pendant la sonnerie
     afficherEcran('entrant');
     demarrerSonnerie('entrant');
     appel.minuteries.push(setTimeout(() => { if (appel?.etat === 'entrant') finir('Appel manqué'); }, DUREE_SONNERIE_MS));
@@ -165,7 +166,7 @@ export async function lancerAppel(conversationId, autre) {
   }
   appel = creerEtat(id, 'appelant', autre);
   appel.flux = flux;
-  appel.ice = obtenirServeursIce(); // préparé pendant la sonnerie
+  appel.ice = obtenirServeursIce(appel.id); // préparé pendant la sonnerie
   afficherEcran('sortant');
   demarrerSonnerie('sortant');
   rejoindreCanal();
@@ -231,7 +232,14 @@ function finir(message, { silencieux = false } = {}) {
 /** Demande l'accès au micro (avec réduction d'écho et de bruit : utile sur les chantiers) */
 async function ouvrirMicro() {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // Anti-écho : on EXIGE l'annulation d'écho ("exact") quand le téléphone la propose ; sinon on la demande
+    // simplement. Mono et 48 kHz : le format que l'annulation d'écho de Chrome traite le mieux.
+    const voix = { noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 };
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...voix, echoCancellation: { exact: true } } });
+    } catch {
+      return await navigator.mediaDevices.getUserMedia({ audio: { ...voix, echoCancellation: true } });
+    }
   } catch {
     toast('Micro refusé : autorisez le micro pour cette application dans le navigateur.', 'erreur');
     return null;
@@ -300,11 +308,14 @@ async function ajouterCandidatsEnAttente(a) {
 /** Connexion audio entre les deux appareils (directe si possible, sinon par le relais TURN) */
 async function creerConnexion(a) {
   if (a.pc) return a.pc; // une seule connexion par appel
-  const ice = await (a.ice || obtenirServeursIce());
+  const ice = await (a.ice || obtenirServeursIce(a.id));
   a.diag.relais = ice.relais;
   const pc = new RTCPeerConnection({ iceServers: ice.liste, iceCandidatePoolSize: 2 });
   a.pc = pc;
   a.flux.getTracks().forEach((t) => pc.addTrack(t, a.flux));
+  // Diagnostic : l'annulation d'écho est-elle VRAIMENT active sur ce téléphone ?
+  const reglages = a.flux.getAudioTracks()[0]?.getSettings?.() || {};
+  a.diag.micro = { antiEcho: reglages.echoCancellation, bruit: reglages.noiseSuppression, gain: reglages.autoGainControl, canaux: reglages.channelCount };
   pc.onicecandidate = (e) => {
     if (!e.candidate) return;
     const t = e.candidate.type || typeCandidat(e.candidate.candidate);
@@ -324,6 +335,7 @@ async function creerConnexion(a) {
       document.body.append(audio);
     }
     audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+    audio.volume = 0.85; // un peu moins fort : moins de son renvoyé vers le micro (écho)
     audio.play().catch(() => {
       // Lecture bloquée par le navigateur : elle démarre au premier toucher de l'écran
       a.diag.lectureBloquee = true;

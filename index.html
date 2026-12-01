@@ -18,6 +18,12 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <!-- Sécurité (audit A9) : seuls les fichiers de l'application et le serveur Supabase sont autorisés.
+       Aucun script écrit dans la page, aucun plugin. (Hébergé ailleurs que GitHub Pages, ces règles
+       peuvent aussi être envoyées en en-têtes : voir le fichier _headers.) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://trecjiqogwlsbirccqan.supabase.co https://jpuzsctvpphqaghncjvc.supabase.co; media-src 'self' blob: https://trecjiqogwlsbirccqan.supabase.co https://jpuzsctvpphqaghncjvc.supabase.co; font-src 'self'; connect-src 'self' data: blob: https://challenges.cloudflare.com https://trecjiqogwlsbirccqan.supabase.co wss://trecjiqogwlsbirccqan.supabase.co https://jpuzsctvpphqaghncjvc.supabase.co wss://jpuzsctvpphqaghncjvc.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f1b2d">
   <meta name="color-scheme" content="light dark">
@@ -81,40 +87,7 @@
       <p id="secours-detail" style="margin:12px 0 0;font-size:12px;color:#8c9ab0;word-break:break-word"></p>
     </div>
   </div>
-  <script>
-    (function () {
-      var secours = document.getElementById('secours');
-      function montrer(titre, texte) {
-        if (window.__btpDemarre) return;
-        document.getElementById('secours-titre').textContent = titre;
-        document.getElementById('secours-texte').textContent = texte;
-        secours.hidden = false;
-        secours.style.display = 'grid';
-      }
-      // 1. Rien après 12 secondes : on propose de réparer
-      var bloque = false;
-      setTimeout(function () {
-        if (bloque) return; // le message plus précis "Mise à jour en attente" est déjà affiché
-        montrer("L'application ne démarre pas", 'Le chargement prend trop de temps. Vérifiez la connexion, puis touchez « Réparer ».');
-      }, 12000);
-      // 2. Mise à jour bloquée par une ancienne version encore ouverte
-      window.addEventListener('btp:base-bloquee', function () {
-        bloque = true;
-        montrer('Mise à jour en attente', "Une ancienne version de Build Tracking Pro est encore ouverte (autre onglet ou application installée). Fermez-la complètement : le chargement reprendra tout seul. Sinon, redémarrez le téléphone.");
-      });
-      // 3. Erreur JavaScript pendant le démarrage : on la note pour l'équipe technique
-      window.addEventListener('error', function (e) {
-        if (!window.__btpDemarre) document.getElementById('secours-detail').textContent = 'Détail technique : ' + (e.message || 'fichier non chargé');
-      }, true);
-      // Réparer : supprime le cache de l'application (pas les données) et recharge
-      document.getElementById('secours-reparer').addEventListener('click', function () {
-        var etapes = [];
-        if (window.caches) etapes.push(caches.keys().then(function (cles) { return Promise.all(cles.map(function (c) { return caches.delete(c); })); }));
-        if (navigator.serviceWorker) etapes.push(navigator.serviceWorker.getRegistrations().then(function (regs) { return Promise.all(regs.map(function (r) { return r.unregister(); })); }));
-        Promise.all(etapes).catch(function () {}).then(function () { location.reload(); });
-      });
-    })();
-  </script>
+  <script src="js/secours.js"></script>
 
   <!-- Bibliothèque Supabase (serveur : messagerie, comptes). Livrée avec l'application pour fonctionner hors ligne. -->
   <script src="js/vendor/supabase.js"></script>

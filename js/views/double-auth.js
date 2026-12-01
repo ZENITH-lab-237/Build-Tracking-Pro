@@ -1,6 +1,8 @@
 /**
- * views/double-auth.js — Double authentification des comptes CONCEPTEURS.
+ * views/double-auth.js — Double authentification (code à 6 chiffres).
  *
+ * OBLIGATOIRE pour les comptes techniques (concepteurs, maintenance) ; AU CHOIX pour les autres
+ * comptes, qui l'activent dans « Mon compte » (adresse #/parametres/double-auth).
  * Affiché juste après le mot de passe (et à chaque reprise de session) tant que la session
  * serveur n'a pas le niveau "aal2". Deux cas :
  *   1. PREMIÈRE FOIS : le concepteur scanne le QR code avec une application d'authentification
@@ -16,11 +18,15 @@ import * as auth from '../auth.js';
 import * as serveur from '../serveur.js';
 import { icone } from '../icones.js';
 import { esc, toast } from '../utils.js';
+import { allerA } from '../app.js';
 
 const MAX_ESSAIS = 5;
 
 export async function afficher(conteneur, _params, surFin) {
   const u = auth.utilisateurCourant();
+  // Ouvert depuis « Mon compte » (activation volontaire) : retour à « Mon compte » à la fin
+  const activationVolontaire = !surFin;
+  if (activationVolontaire) surFin = () => allerA('#/parametres');
   conteneur.innerHTML = '<p class="chargement"><span class="roue"></span>Préparation de la vérification…</p>';
 
   // Quelle situation : application déjà configurée, ou première configuration ?
@@ -49,7 +55,8 @@ export async function afficher(conteneur, _params, surFin) {
         <div class="icone-ronde">${icone('bouclier', 26)}</div>
         <h2>${nouveau ? 'Activez la double authentification' : 'Code de vérification'}</h2>
         ${nouveau ? `
-          <p class="aide">Bonjour ${esc(u.nom)}. Le compte concepteur est protégé par un second code, en plus du mot de passe.</p>
+          <p class="aide">Bonjour ${esc(u.nom)}. ${activationVolontaire ? 'Votre compte sera protégé' : 'Ce compte est protégé'} par un second code, en plus du mot de passe :
+            même avec votre mot de passe, personne ne pourra se connecter sans votre téléphone.</p>
           <ol class="etapes-mfa">
             <li>Installez une application d'authentification sur votre téléphone
               (<strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong> ou 2FAS).</li>
@@ -69,8 +76,8 @@ export async function afficher(conteneur, _params, surFin) {
         </label>
         <p class="message-erreur" id="erreur-code" role="alert" hidden></p>
         <button class="btn btn-primaire btn-bloc" type="submit" id="btn-valider">${nouveau ? 'Activer et continuer' : 'Vérifier'}</button>
-        <button class="btn btn-fantome btn-bloc" type="button" id="btn-quitter">Se déconnecter</button>
-        <p class="aide aide-centre">${icone('info', 14)} Téléphone perdu ? Un autre concepteur peut réinitialiser votre double authentification.</p>
+        <button class="btn btn-fantome btn-bloc" type="button" id="btn-quitter">${activationVolontaire ? 'Annuler' : 'Se déconnecter'}</button>
+        <p class="aide aide-centre">${icone('info', 14)} Téléphone perdu ? ${u.role === 'concepteur' ? 'Un autre concepteur' : 'Le support Build Tracking Pro'} peut réinitialiser votre double authentification.</p>
       </form>
     </section>`;
 
@@ -127,7 +134,7 @@ export async function afficher(conteneur, _params, surFin) {
     }
   });
 
-  conteneur.querySelector('#btn-quitter').addEventListener('click', quitter);
+  conteneur.querySelector('#btn-quitter').addEventListener('click', () => (activationVolontaire ? allerA('#/parametres') : quitter()));
 }
 
 /** Déconnexion complète (appareil + serveur) et retour à l'écran de connexion */

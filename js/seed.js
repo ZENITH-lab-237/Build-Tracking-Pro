@@ -17,7 +17,7 @@ import { COMPTES_DEMO } from './comptes-demo.js';
  * Version des données de démo. À augmenter quand leur structure change :
  * les téléphones qui ont d'anciennes données de démo les rechargent alors automatiquement.
  */
-const VERSION_DEMO = 2;
+const VERSION_DEMO = 3; // v3 : démonstration enrichie (4e chantier, une semaine de rapports, circuit d'achat complet)
 
 /** Profil de l'entreprise (modifiable par le compte de maintenance : nom, logo, couleur) */
 export const ENTREPRISE_DEFAUT = {
@@ -42,12 +42,14 @@ const chantiers = [
   { id: 'ch_1', nom: 'Immeuble R+3 — Douala', client: 'Client privé A (fictif)', ville: 'Douala', dateDebut: J(-120), dateFinPrevue: J(150), statut: 'en_cours', avancement: 35 },
   { id: 'ch_2', nom: 'École 6 salles — Yaoundé', client: 'Maître d\'ouvrage public B (fictif)', ville: 'Yaoundé', dateDebut: J(-60), dateFinPrevue: J(90), statut: 'en_cours', avancement: 20 },
   { id: 'ch_3', nom: 'Forage et château d\'eau — Mbalmayo', client: 'Client C (fictif)', ville: 'Mbalmayo', dateDebut: J(-20), dateFinPrevue: J(70), statut: 'en_cours', avancement: 10 },
+  { id: 'ch_4', nom: 'Réhabilitation centre de santé — Edéa', client: 'Commune D (fictive)', ville: 'Edéa', dateDebut: J(-210), dateFinPrevue: J(-30), statut: 'termine', avancement: 100 },
 ];
 
 const marges = [
   { id: 'ch_1', chantierId: 'ch_1', montantMarche: 185_000_000, margePrevuePct: 12 },
   { id: 'ch_2', chantierId: 'ch_2', montantMarche: 96_000_000, margePrevuePct: 10 },
   { id: 'ch_3', chantierId: 'ch_3', montantMarche: 42_000_000, margePrevuePct: 15 },
+  { id: 'ch_4', chantierId: 'ch_4', montantMarche: 58_000_000, margePrevuePct: 11 },
 ];
 
 /** Lots de budget typiques (issus d'un DQE simplifié) */
@@ -69,6 +71,7 @@ const lignesBudget = [
   ...lots('ch_1', [6_000_000, 9_000_000, 72_000_000, 38_000_000, 28_000_000, 10_000_000]),
   ...lots('ch_2', [3_000_000, 4_000_000, 38_000_000, 18_000_000, 16_000_000, 7_000_000]),
   ...lots('ch_3', [2_000_000, 3_000_000, 14_000_000, 9_000_000, 6_000_000, 2_000_000]),
+  ...lots('ch_4', [2_500_000, 1_500_000, 18_000_000, 17_000_000, 9_500_000, 3_000_000]),
 ];
 
 /** Catalogue de départ (aussi donné aux nouvelles entreprises clientes) */
@@ -106,6 +109,26 @@ const depenses = [
   // Chantier 3 : démarrage
   dep('ch_3', 'installation', J(-18), 'Installation et accès', 1_200_000),
   dep('ch_3', 'materiel', J(-5), 'Location foreuse (acompte)', 1_700_000),
+  // Chantier 1 : le reste du trimestre
+  dep('ch_1', 'gros_oeuvre', J(-75), 'Agglos et mortier sous-sol', 4_800_000, 'Briqueterie fictive'),
+  dep('ch_1', 'main_oeuvre', J(-60), 'Journaliers (cumul du mois)', 8_700_000),
+  dep('ch_1', 'second_oeuvre', J(-21), 'Gaines et boîtiers électriques (incorporés)', 1_950_000, 'Électricité fictive'),
+  dep('ch_1', 'gros_oeuvre', J(-14), 'Fer HA 12 (200 barres)', 1_380_000, 'Aciérie fictive'),
+  dep('ch_1', 'materiel', J(-40), 'Location étais métalliques', 950_000, 'Loueur fictif'),
+  // Chantier 2
+  dep('ch_2', 'main_oeuvre', J(-35), 'Journaliers', 5_600_000),
+  dep('ch_2', 'gros_oeuvre', J(-12), 'Parpaings (2 000 unités)', 800_000, 'Briqueterie fictive'),
+  dep('ch_2', 'materiel', J(-9), 'Carburant camion benne', 420_000),
+  // Chantier 3
+  dep('ch_3', 'terrassement', J(-12), 'Débroussaillage et piste d\'accès', 1_150_000),
+  dep('ch_3', 'main_oeuvre', J(-3), 'Équipe de forage (semaine)', 1_300_000),
+  // Chantier 4 (terminé, dans son budget)
+  dep('ch_4', 'installation', J(-205), 'Installation et protection des locaux occupés', 2_300_000),
+  dep('ch_4', 'terrassement', J(-190), 'Démolitions et évacuation', 1_400_000),
+  dep('ch_4', 'gros_oeuvre', J(-150), 'Reprise des fissures et dallage', 16_900_000),
+  dep('ch_4', 'second_oeuvre', J(-90), 'Menuiseries, plomberie, électricité', 15_800_000),
+  dep('ch_4', 'main_oeuvre', J(-60), 'Journaliers (cumul)', 9_100_000),
+  dep('ch_4', 'materiel', J(-40), 'Peinture et matériel de finition', 2_700_000),
 ];
 
 let m = 0;
@@ -127,16 +150,48 @@ const mouvementsStock = [
   mvt('ch_2', 'art_parpaing', 'sortie', 1820, J(-2), 'Élévation murs'),  // reste 180 -> stock bas
   mvt('ch_3', 'art_gasoil', 'entree', 600, J(-10), 'Livraison citerne'),
   mvt('ch_3', 'art_gasoil', 'sortie', 280, J(-1), 'Foreuse'),
+  mvt('ch_1', 'art_gravier', 'entree', 25, J(-15), 'Livraison'),
+  mvt('ch_1', 'art_gravier', 'sortie', 9, J(-2), 'Béton dalle R+1'),
+  mvt('ch_1', 'art_planche', 'entree', 120, J(-25), 'Livraison'),
+  mvt('ch_1', 'art_planche', 'sortie', 85, J(-6), 'Coffrage dalle'),
+  mvt('ch_2', 'art_sable', 'entree', 20, J(-18), 'Livraison'),
+  mvt('ch_2', 'art_sable', 'sortie', 11, J(-3), 'Mortier'),
+  mvt('ch_3', 'art_ciment', 'entree', 60, J(-8), 'Réception commande DA-0005'),
+  mvt('ch_3', 'art_ciment', 'sortie', 22, J(-2), 'Dalle de propreté'),
 ];
 
 const demandesAchat = [
   { id: 'da_demo_1', numero: 'DA-0001', chantierId: 'ch_1', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_1_gros_oeuvre', quantite: 300, prixUnitaireEstime: 5_200, fournisseur: 'Cimenterie fictive', urgence: 'urgent', commentaire: 'Dalle R+2 prévue la semaine prochaine', statut: 'en_attente', creePar: 'u_chf1', creeLe: J(-1) + 'T09:00:00.000Z', modifieLe: J(-1) + 'T09:00:00.000Z', modifiePar: 'u_chf1' },
   { id: 'da_demo_2', numero: 'DA-0002', chantierId: 'ch_2', articleId: 'art_parpaing', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 1500, prixUnitaireEstime: 400, fournisseur: 'Briqueterie fictive', urgence: 'normal', commentaire: '', statut: 'validee', validePar: 'u_dg', dateValidation: J(-1), creePar: 'u_chf2', creeLe: J(-3) + 'T09:00:00.000Z', modifieLe: J(-1) + 'T09:00:00.000Z', modifiePar: 'u_dg' },
   { id: 'da_demo_3', numero: 'DA-0003', chantierId: 'ch_3', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_3_gros_oeuvre', quantite: 80, prixUnitaireEstime: 5_300, fournisseur: '', urgence: 'normal', commentaire: 'Socle du château d\'eau', statut: 'commandee', validePar: 'u_cdt2', dateValidation: J(-4), dateCommande: J(-3), creePar: 'u_chf3', creeLe: J(-5) + 'T09:00:00.000Z', modifieLe: J(-3) + 'T09:00:00.000Z', modifiePar: 'u_ach' },
+  { id: 'da_demo_5', numero: 'DA-0005', chantierId: 'ch_3', articleId: 'art_ciment', ligneBudgetId: 'lb_ch_3_gros_oeuvre', quantite: 60, prixUnitaireEstime: 5_250, fournisseur: 'Cimenterie fictive', urgence: 'normal', commentaire: '', statut: 'livree', validePar: 'u_cdt2', dateValidation: J(-11), numeroBC: 'BC-0412', dateCommande: J(-10), quantiteRecue: 60, prixUnitaireReel: 5_200, numeroBL: 'BL-7781', dateReception: J(-8), creePar: 'u_chf3', creeLe: J(-12) + 'T08:00:00.000Z', modifieLe: J(-8) + 'T11:00:00.000Z', modifiePar: 'u_mag' },
+  { id: 'da_demo_6', numero: 'DA-0006', chantierId: 'ch_1', articleId: 'art_planche', ligneBudgetId: 'lb_ch_1_gros_oeuvre', quantite: 120, prixUnitaireEstime: 2_500, fournisseur: 'Scierie fictive', urgence: 'normal', commentaire: 'Coffrage dalle R+1', statut: 'livree', validePar: 'u_cdt1', dateValidation: J(-28), numeroBC: 'BC-0398', dateCommande: J(-27), quantiteRecue: 118, prixUnitaireReel: 2_550, numeroBL: 'BL-7702', dateReception: J(-25), creePar: 'u_chf1', creeLe: J(-29) + 'T08:00:00.000Z', modifieLe: J(-25) + 'T10:00:00.000Z', modifiePar: 'u_mag' },
+  { id: 'da_demo_7', numero: 'DA-0007', chantierId: 'ch_2', articleId: 'art_gravier', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 40, prixUnitaireEstime: 23_000, fournisseur: 'Carrière fictive', urgence: 'normal', commentaire: 'Stock suffisant pour 2 semaines', statut: 'refusee', validePar: 'u_dt', motifRefus: 'Commande à regrouper avec celle du chantier de Douala pour un meilleur prix.', dateValidation: J(-4), creePar: 'u_chf2', creeLe: J(-6) + 'T09:00:00.000Z', modifieLe: J(-4) + 'T09:00:00.000Z', modifiePar: 'u_dt' },
+  { id: 'da_demo_8', numero: 'DA-0008', chantierId: 'ch_1', articleId: 'art_ha10', ligneBudgetId: 'lb_ch_1_gros_oeuvre', quantite: 600, prixUnitaireEstime: 4_800, fournisseur: 'Aciérie fictive', urgence: 'urgent', commentaire: 'Ferraillage dalle R+2 : 2,9 M FCFA, au-dessus du seuil du conducteur', statut: 'en_attente', creePar: 'u_chf1', creeLe: J(0) + 'T08:40:00.000Z', modifieLe: J(0) + 'T08:40:00.000Z', modifiePar: 'u_chf1' },
+  { id: 'da_demo_9', numero: 'DA-0009', chantierId: 'ch_1', articleId: 'art_gasoil', ligneBudgetId: 'lb_ch_1_materiel', quantite: 400, prixUnitaireEstime: 828, fournisseur: 'Station fictive', urgence: 'normal', commentaire: '', statut: 'commandee', validePar: 'u_cdt1', dateValidation: J(-2), numeroBC: 'BC-0431', dateCommande: J(-1), creePar: 'u_mat', creeLe: J(-3) + 'T07:00:00.000Z', modifieLe: J(-1) + 'T12:00:00.000Z', modifiePar: 'u_ach' },
   { id: 'da_demo_4', numero: 'DA-0004', chantierId: 'ch_2', articleId: 'art_ha10', ligneBudgetId: 'lb_ch_2_gros_oeuvre', quantite: 250, prixUnitaireEstime: 4_800, fournisseur: 'Aciérie fictive', urgence: 'normal', commentaire: 'Chaînages hauts', statut: 'en_attente', creePar: 'u_chf2', creeLe: J(0) + 'T07:30:00.000Z', modifieLe: J(0) + 'T07:30:00.000Z', modifiePar: 'u_chf2' },
 ];
 
+/** Une semaine de rapports journaliers (générés), en plus des deux rapports détaillés ci-dessous */
+const TRAVAUX = {
+  ch_1: ['Coulage des poteaux R+2.', 'Coffrage et ferraillage des poutres.', 'Maçonnerie des cloisons R+1.', 'Décoffrage dalle R+1, curage.', 'Pose des gaines électriques R+1.', 'Réception des aciers, rangement.'],
+  ch_2: ['Élévation des murs, salles 1 à 3.', 'Chaînages des salles 1 et 2.', 'Élévation des murs, salles 4 à 6.', 'Réservations des portes et fenêtres.', 'Enduits intérieurs salle 1.', 'Nettoyage et balisage.'],
+  ch_3: ['Forage : 18 m atteints.', 'Forage : 26 m atteints.', 'Forage : 34 m atteints.', 'Pose du tubage provisoire.', 'Fouilles du socle du château d\'eau.', 'Dalle de propreté du socle.'],
+};
+const AUTEURS = { ch_1: 'u_chf1', ch_2: 'u_chf2', ch_3: 'u_chf3' };
+const METEOS = ['soleil', 'nuageux', 'soleil', 'pluie', 'soleil', 'orage'];
+const rapportsSemaine = Object.entries(TRAVAUX).flatMap(([chantierId, liste]) => liste.map((travaux, i) => {
+  const jour = J(-(i + 2));
+  const auteur = AUTEURS[chantierId];
+  return {
+    id: `rap_demo_${chantierId}_${i + 2}`, chantierId, date: jour, meteo: METEOS[i], effectif: { ch_1: 22, ch_2: 14, ch_3: 7 }[chantierId] + (i % 3),
+    travaux, incidents: METEOS[i] === 'orage' ? 'Arrêt de 2 h à cause de l\'orage.' : '', securite: { epi: true, balisage: true, accident: false, observations: '' },
+    photos: [], position: null, auteurId: auteur, creePar: auteur, creeLe: jour + 'T17:00:00.000Z', modifieLe: jour + 'T17:00:00.000Z', modifiePar: auteur,
+  };
+}));
+
 const rapports = [
+  ...rapportsSemaine,
   { id: 'rap_demo_1', chantierId: 'ch_1', date: J(-1), meteo: 'soleil', effectif: 24, travaux: 'Ferraillage des poteaux R+2.\nCoffrage de la dalle (50 %).', incidents: 'Coupure d\'électricité 2 h, groupe électrogène utilisé.', securite: { epi: true, balisage: true, accident: false, observations: '' }, photos: [], position: null, auteurId: 'u_chf1', creePar: 'u_chf1', creeLe: J(-1) + 'T17:00:00.000Z', modifieLe: J(-1) + 'T17:00:00.000Z', modifiePar: 'u_chf1' },
   { id: 'rap_demo_2', chantierId: 'ch_3', date: J(-1), meteo: 'pluie', effectif: 8, travaux: 'Forage : 42 m atteints.', incidents: 'Arrêt 3 h à cause de la pluie.', securite: { epi: false, balisage: true, accident: false, observations: '2 ouvriers sans casque, rappel fait.' }, photos: [], position: null, auteurId: 'u_chf3', creePar: 'u_chf3', creeLe: J(-1) + 'T16:30:00.000Z', modifieLe: J(-1) + 'T16:30:00.000Z', modifiePar: 'u_chf2' },
 ];
@@ -144,6 +199,9 @@ const rapports = [
 /** Signalements remontés par les équipes (problème, besoin, sécurité) */
 const signalements = [
   { id: 'sig_demo_1', chantierId: 'ch_1', type: 'materiel', urgence: 'urgent', titre: 'Bétonnière en panne', description: 'La bétonnière n°2 ne démarre plus depuis ce matin.', statut: 'ouvert', photos: [], auteurId: 'u_eq1', creePar: 'u_eq1', creeLe: J(0) + 'T08:15:00.000Z', modifieLe: J(0) + 'T08:15:00.000Z', modifiePar: 'u_eq1' },
+  { id: 'sig_demo_3', chantierId: 'ch_3', type: 'besoin', urgence: 'normal', titre: 'Besoin de 2 brouettes', description: 'Deux brouettes cassées, l\'équipe en partage une seule.', statut: 'ouvert', photos: [], auteurId: 'u_eq4', creePar: 'u_eq4', creeLe: J(-1) + 'T11:20:00.000Z', modifieLe: J(-1) + 'T11:20:00.000Z', modifiePar: 'u_eq4' },
+  { id: 'sig_demo_4', chantierId: 'ch_1', type: 'securite', urgence: 'urgent', titre: 'Échafaudage instable côté rue', description: 'Un pied d\'échafaudage a glissé après la pluie.', statut: 'traite', reponse: 'Échafaudage recalé et contreventé, vérifié par le QHSE.', traitePar: 'u_qhse', dateTraitement: J(-3) + 'T14:00:00.000Z', photos: [], auteurId: 'u_eq2', creePar: 'u_eq2', creeLe: J(-3) + 'T09:30:00.000Z', modifieLe: J(-3) + 'T14:00:00.000Z', modifiePar: 'u_qhse' },
+  { id: 'sig_demo_5', chantierId: 'ch_2', type: 'materiel', urgence: 'normal', titre: 'Niveau laser à recalibrer', description: 'Écart de 1 cm constaté sur 10 m.', statut: 'ouvert', photos: [], auteurId: 'u_eq3', creePar: 'u_eq3', creeLe: J(0) + 'T07:50:00.000Z', modifieLe: J(0) + 'T07:50:00.000Z', modifiePar: 'u_eq3' },
   { id: 'sig_demo_2', chantierId: 'ch_2', type: 'securite', urgence: 'normal', titre: 'Garde-corps manquant au R+1', description: 'Côté façade est, le garde-corps provisoire a été retiré.', statut: 'traite', reponse: 'Garde-corps reposé le jour même.', traitePar: 'u_chf2', dateTraitement: J(-1) + 'T15:00:00.000Z', photos: [], auteurId: 'u_eq3', creePar: 'u_eq3', creeLe: J(-2) + 'T10:00:00.000Z', modifieLe: J(-1) + 'T15:00:00.000Z', modifiePar: 'u_chf2' },
 ];
 
@@ -169,5 +227,11 @@ export async function chargerSiPremierLancement(code) {
   if (code !== 'DEMO') return;
   const existants = await db.toutLire('utilisateurs');
   const versionLocale = Number(localStorage.getItem('btp_version_demo') || 0);
-  if (!existants.length || versionLocale < VERSION_DEMO) await chargerDonneesDemo();
+  // Documents illisibles retirés (erreur de chiffrement des versions 0.8 à 0.9.1) : la démonstration
+  // est rechargée en entier, pour ne jamais travailler (ni copier sur le serveur) des données incomplètes
+  const incompletes = localStorage.getItem('btp_donnees_illisibles_DEMO');
+  if (!existants.length || versionLocale < VERSION_DEMO || incompletes) {
+    await chargerDonneesDemo();
+    localStorage.removeItem('btp_donnees_illisibles_DEMO');
+  }
 }

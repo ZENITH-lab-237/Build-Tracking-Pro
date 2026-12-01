@@ -1,5 +1,5 @@
 /**
- * Fonction serveur "serveurs-appel" (Supabase Edge Function, Deno) — version 0.7.1.
+ * Fonction serveur "serveurs-appel" (Supabase Edge Function, Deno) — version 0.8.
  *
  * Donne à l'application la liste des serveurs qui aident deux téléphones à se joindre pour un appel :
  *   - STUN : découvre l'adresse publique du téléphone (suffit quand les réseaux sont simples) ;
@@ -15,8 +15,11 @@
  *     TURN_URLS (séparées par des virgules), TURN_USERNAME, TURN_CREDENTIAL
  * Sans secret : STUN seulement (les appels marchent sur les réseaux simples uniquement).
  *
- * Réservée aux personnes connectées (jeton vérifié par Supabase : verify_jwt).
+ * Réservée aux personnes connectées (jeton vérifié par Supabase : verify_jwt), et seulement
+ * PENDANT un appel où elles sont appelant ou appelé (audit A16 : pas d'identifiants de relais
+ * distribués sans appel, pour protéger le quota gratuit).
  */
+import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -30,6 +33,18 @@ const reponse = (corps: unknown) => new Response(JSON.stringify(corps), { header
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const serveurs: unknown[] = [...STUN];
+
+  // Un appel en cours (qui sonne ou en ligne) avec cette personne est obligatoire pour obtenir le relais
+  let corps: Record<string, unknown> = {};
+  try { corps = await req.json(); } catch { /* corps vide */ }
+  const jeton = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const { data: { user } } = await admin.auth.getUser(jeton);
+  const appelId = typeof corps.appel === 'string' && /^[0-9a-f-]{36}$/.test(corps.appel) ? corps.appel : '';
+  const { data: appel } = user && appelId
+    ? await admin.from('appels').select('id').eq('id', appelId).in('statut', ['sonne', 'en_cours']).or(`appelant.eq.${user.id},appele.eq.${user.id}`).maybeSingle()
+    : { data: null };
+  if (!appel) return reponse({ iceServers: serveurs, relais: 'refuse' });
   let relais = 'aucun';
 
   // Option 1 : Cloudflare (identifiants temporaires)

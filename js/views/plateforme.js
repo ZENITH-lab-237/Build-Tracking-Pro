@@ -8,6 +8,8 @@
  *   - relier une entreprise à une maison mère, ou retirer ce lien ;
  *   - suspendre / réactiver une entreprise ;
  *   - redonner un mot de passe temporaire à son Directeur général.
+ * Accès support (v0.8) : pour intervenir DANS une entreprise cliente, le concepteur demande un accès
+ * que le DG de l'entreprise accorde (durée limitée, journalisé). Plus de compte « maintenance ».
  * Section « Sécurité » (v0.7) : journal des connexions et actions des concepteurs, et
  * réinitialisation de la double authentification d'un collègue (téléphone perdu).
  * Relier des entreprises crée automatiquement la discussion « Direction du groupe »
@@ -15,7 +17,8 @@
  */
 
 import * as ec from '../entreprises-clientes.js';
-import { estConnecte, journalSecurite } from '../serveur.js';
+import * as support from '../support.js';
+import { estConnecte, journalSecurite, monProfil } from '../serveur.js';
 import { utilisateurCourant } from '../auth.js';
 import { icone } from '../icones.js';
 import { formulaire, confirmer, information } from '../ui.js';
@@ -25,6 +28,7 @@ import { rafraichir, etatVide } from '../app.js';
 /** Libellés lisibles des événements du journal de sécurité */
 const LIBELLES_JOURNAL = {
   connexion: 'connexion (double authentification)',
+  nouvel_appareil: '⚠ connexion depuis un NOUVEL appareil',
   creer_entreprise: 'création d\'entreprise',
   lier_filiale: 'lien de filiale',
   suspendre_entreprise: 'entreprise suspendue',
@@ -32,6 +36,15 @@ const LIBELLES_JOURNAL = {
   reinit_dg: 'nouvel accès DG',
   reinit_mfa: 'double authentification réinitialisée',
   creer_compte: 'nouveau compte concepteur',
+  // Noms utilisés depuis la version 0.8
+  'entreprise.creation': 'création d\'entreprise',
+  'entreprise.lien_filiale': 'lien de filiale',
+  'entreprise.suspension': 'entreprise suspendue',
+  'entreprise.reactivation': 'entreprise réactivée',
+  'entreprise.reinit_dg': 'nouvel accès DG',
+  'compte.creation': 'nouveau compte concepteur',
+  'compte.reinit_mdp': 'mot de passe réinitialisé',
+  'support.reinit_mdp': 'mot de passe réinitialisé (accès support)',
 };
 
 /** Résume l'appareil (navigateur, système, adresse IP) à partir de sa description technique */
@@ -41,6 +54,41 @@ function resumerAppareil(texte) {
   const navigateur = /Edg\//.test(texte) ? 'Edge' : /Chrome\//.test(texte) ? 'Chrome' : /Firefox\//.test(texte) ? 'Firefox' : /Safari\//.test(texte) ? 'Safari' : '';
   const ip = texte.match(/^(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]+)/i)?.[1];
   return [navigateur, systeme, ip ? `IP ${ip}` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * Fenêtre du support (accès accordé par le DG) : comptes de l'entreprise, et nouveau mot de passe
+ * temporaire pour un employé qui l'a oublié. Chaque action est journalisée chez l'entreprise.
+ */
+async function ouvrirSupport(e) {
+  const comptes = await support.comptesEntreprise(e.code);
+  let choisi = '';
+  await formulaire({
+    titre: `Support : ${e.raison_sociale}`, ok: 'Fermer', annuler: false,
+    html: `<p class="aide">Accès accordé par le Directeur général. Vos actions sont inscrites dans son journal.</p>
+      <div class="liste-concepteurs">
+        ${comptes.map((c) => `<div class="ent-ligne" data-local="${esc(c.local_id)}">
+          <div class="element-texte"><strong>${esc(c.nom)}</strong><span class="meta"><code>${esc(c.identifiant)}</code> · ${esc(c.fonction || c.role)}${c.actif ? '' : ' · désactivé'}</span></div>
+          <button type="button" class="btn btn-fantome btn-petit" data-reinit>${icone('cle', 16)}Nouveau mot de passe</button>
+        </div>`).join('')}
+      </div>`,
+    apresOuverture: (dlg) => dlg.querySelectorAll('[data-reinit]').forEach((x) => x.addEventListener('click', () => {
+      choisi = x.closest('[data-local]').dataset.local;
+      dlg.querySelector('form').requestSubmit();
+    })),
+  });
+  if (!choisi) return;
+  const c = comptes.find((x) => x.local_id === choisi);
+  if (!await confirmer(`Donner un nouveau mot de passe temporaire à ${c.nom} ?`, { ok: 'Générer' })) return;
+  try {
+    const mdp = await support.reinitialiserParSupport(e.code, choisi);
+    await information({
+      titre: 'Nouveau mot de passe temporaire',
+      html: `<dl class="infos identifiants"><dt>Code entreprise</dt><dd><code>${esc(e.code)}</code></dd>
+        <dt>Identifiant</dt><dd><code>${esc(c.identifiant)}</code></dd><dt>Mot de passe</dt><dd><code class="mdp">${esc(mdp)}</code></dd></dl>
+        <p class="aide">À transmettre à la personne par un moyen sûr. Il devra être changé à la première connexion.</p>`,
+    });
+  } catch (err) { toast(err.message, 'erreur'); }
 }
 
 /** Monogramme d'une entreprise (initiales du sigle) */
@@ -135,8 +183,8 @@ export async function afficher(conteneur) {
 
     <div class="bandeau-info">
       ${icone('info', 18)}
-      <span>Pour régler le logo ou les couleurs d'une entreprise : sur l'écran de connexion, saisissez <strong>son code</strong>,
-        l'identifiant <code>maintenance</code> et <strong>votre mot de passe de concepteur</strong> (celui donné à la création).</span>
+      <span>Pour intervenir dans une entreprise (comptes, mots de passe) : bouton ${icone('reglages', 14)} de l'entreprise →
+        « Demander un accès support ». Son Directeur général l'accorde depuis son écran « Comptes », pour une durée limitée.</span>
     </div>
   `;
 
@@ -155,8 +203,8 @@ export async function afficher(conteneur) {
           <select name="parentCode"><option value="">Aucune : entreprise indépendante ou maison mère</option>
             ${meres.filter((m) => m.actif).map((m) => `<option value="${esc(m.code)}">${esc(m.raison_sociale)} (${esc(m.code)})</option>`).join('')}
           </select></label>
-        <label class="champ"><span>Votre mot de passe de concepteur</span><input type="password" name="motDePasseConcepteur" required autocomplete="current-password"></label>
-        <p class="aide">Il crée votre accès « maintenance » dans cette entreprise (logo, couleurs, support).</p>`,
+        <p class="aide">Seul le compte du Directeur général est créé. Pour intervenir ensuite dans l'entreprise,
+          demandez-lui un accès support (aucun accès permanent des concepteurs).</p>`,
       valider: async (val) => {
         try { resultat = await ec.creerEntrepriseCliente(val); return ''; } catch (err) { return err.message; }
       },
@@ -192,7 +240,13 @@ export async function afficher(conteneur) {
   $$('[data-gerer]', conteneur).forEach((b) => b.addEventListener('click', async () => {
     const e = clientes.find((x) => x.code === b.closest('[data-code]').dataset.code);
     const aDesFiliales = filialesDe(e.code).length > 0;
+    // Mes demandes / accès support pour cette entreprise
+    const mesAcces = (await support.listerAcces({ entreprise: e.code }).catch(() => []))
+      .filter((a) => a.concepteur === monProfil()?.user_id);
+    const accesActif = mesAcces.find((a) => a.actif);
+    const demandeEnCours = mesAcces.find((a) => a.statut === 'demande');
     let action = '';
+    let accesChoisi = '';
     await formulaire({
       titre: e.raison_sociale,
       ok: 'Fermer', annuler: false,
@@ -207,9 +261,20 @@ export async function afficher(conteneur) {
             : !aDesFiliales ? `<button type="button" class="btn btn-secondaire btn-petit" data-act="lier">${icone('entreprise', 16)}Relier à une maison mère</button>` : ''}
           <button type="button" class="btn btn-secondaire btn-petit" data-act="dg">${icone('cle', 16)}Nouvel accès pour le DG</button>
           <button type="button" class="btn ${e.actif ? 'btn-danger-doux' : 'btn-secondaire'} btn-petit" data-act="activer">${icone(e.actif ? 'cadenas' : 'ok', 16)}${e.actif ? 'Suspendre' : 'Réactiver'}</button>
-        </div>`,
+        </div>
+        <h4 class="sous-titre-dialogue">${icone('bouclier', 16)} Accès support</h4>
+        ${accesActif ? `<p class="aide">Accès accordé par le DG jusqu'au <strong>${dateHeureFr(accesActif.expire_le)}</strong>.</p>
+            <div class="actions-secondaires">
+              <button type="button" class="btn btn-primaire btn-petit" data-act="support">${icone('utilisateurs', 16)}Ouvrir le support</button>
+              <button type="button" class="btn btn-secondaire btn-petit" data-act="fin-support" data-id="${esc(accesActif.id)}">J'ai terminé</button>
+            </div>`
+          : demandeEnCours ? `<p class="aide">Demande envoyée le ${dateHeureFr(demandeEnCours.demande_le)} : en attente de la décision du DG.</p>
+            <button type="button" class="btn btn-secondaire btn-petit" data-act="fin-support" data-id="${esc(demandeEnCours.id)}">Annuler la demande</button>`
+          : `<p class="aide">Aucun accès. Le DG de l'entreprise doit accorder votre demande.</p>
+            <button type="button" class="btn btn-secondaire btn-petit" data-act="demande-support">${icone('cle', 16)}Demander un accès support</button>`}`,
       apresOuverture: (dlg) => dlg.querySelectorAll('[data-act]').forEach((x) => x.addEventListener('click', () => {
         action = x.dataset.act;
+        accesChoisi = x.dataset.id || '';
         dlg.querySelector('form').requestSubmit();
       })),
     });
@@ -234,6 +299,22 @@ export async function afficher(conteneur) {
         if (e.actif && !await confirmer(`Suspendre ${e.raison_sociale} ? Ses employés ne pourront plus utiliser le serveur (messagerie, connexion depuis un nouveau téléphone).`, { ok: 'Suspendre', danger: true })) return;
         await ec.activerEntreprise(e.code, !e.actif);
         toast(e.actif ? 'Entreprise suspendue' : 'Entreprise réactivée', 'info');
+      } else if (action === 'demande-support') {
+        const v = await formulaire({
+          titre: `Accès support : ${e.raison_sociale}`, ok: 'Envoyer la demande',
+          html: `<label class="champ"><span>Motif (lu par le DG)</span><input name="motif" required minlength="5" maxlength="300" placeholder="ex. Réinitialiser le mot de passe du chef de chantier"></label>
+            <label class="champ"><span>Durée souhaitée</span><select name="heures">
+              ${[2, 8, 24, 48, 72].map((h) => `<option value="${h}" ${h === 24 ? 'selected' : ''}>${h} heures</option>`).join('')}</select></label>`,
+        });
+        if (!v) return;
+        await support.demanderAcces(e.code, v.motif, Number(v.heures));
+        toast('Demande envoyée au Directeur général', 'info');
+      } else if (action === 'fin-support') {
+        await support.retirerAcces(accesChoisi);
+        toast('Accès support terminé', 'info');
+      } else if (action === 'support') {
+        await ouvrirSupport(e);
+        return;
       } else if (action === 'dg') {
         if (!await confirmer(`Donner un nouveau mot de passe temporaire au Directeur général de ${e.raison_sociale} ?`, { ok: 'Générer' })) return;
         const mdp = await ec.reinitialiserDg(e.code);

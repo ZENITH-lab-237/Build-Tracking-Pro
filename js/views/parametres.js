@@ -6,7 +6,8 @@
  */
 
 import * as auth from '../auth.js';
-import { nombreEnAttente, synchroniser, simulerHorsLigne, simulationActive, estEnLigne } from '../sync.js';
+import { nombreEnAttente, synchroniser, simulerHorsLigne, simulationActive, estEnLigne, oublierSynchro } from '../sync.js';
+import { effacerDonneesLocales } from '../db.js';
 import { entreprise } from '../entreprise.js';
 import { VERSION_APP } from '../version.js';
 import { icone } from '../icones.js';
@@ -15,11 +16,13 @@ import { esc, toast, initiales, dateHeureFr } from '../utils.js';
 import { rafraichir, allerA, entreesMenu, appliquerTheme, changerEntreprise } from '../app.js';
 import { codeCourant } from '../plateforme.js';
 import { confirmer } from '../ui.js';
+import * as serveur from '../serveur.js';
 
 export async function afficher(conteneur) {
   const u = auth.utilisateurCourant();
   const attente = await nombreEnAttente();
   const theme = localStorage.getItem('btp_theme') || 'auto';
+  const obligatoire = serveur.ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(u.role);
 
   conteneur.innerHTML = `
     <section class="carte profil-carte">
@@ -45,6 +48,20 @@ export async function afficher(conteneur) {
 
       <div>
         <section class="carte">
+          <h3>${icone('bouclier', 18)} Sécurité du compte</h3>
+          <dl class="infos">
+            <dt>Double authentification</dt>
+            <dd>${serveur.doubleAuthActivee() || obligatoire ? '<strong class="texte-ok">Activée</strong>' : 'Désactivée'}${obligatoire ? ' (obligatoire pour ce compte)' : ''}</dd>
+          </dl>
+          <p class="aide">En plus du mot de passe, un code à 6 chiffres affiché par une application de votre téléphone
+            (Google Authenticator, Microsoft Authenticator…) est demandé à la connexion. Recommandé pour la direction et la comptabilité.</p>
+          ${obligatoire ? '' : !serveur.estConnecte() ? '<p class="aide">Connexion au serveur nécessaire pour la modifier.</p>'
+            : serveur.doubleAuthActivee()
+              ? `<button class="btn btn-secondaire btn-petit" id="btn-mfa-off" type="button">${icone('cadenas', 16)}Désactiver</button>`
+              : `<button class="btn btn-primaire btn-petit" id="btn-mfa-on" type="button">${icone('bouclier', 16)}Activer la double authentification</button>`}
+        </section>
+
+        <section class="carte">
           <h3>${icone('synchro', 18)} Synchronisation</h3>
           <dl class="infos">
             <dt>Réseau</dt><dd>${estEnLigne() ? 'Connecté' : 'Hors ligne'}</dd>
@@ -68,20 +85,40 @@ export async function afficher(conteneur) {
         <section class="carte">
           <h3>${icone('info', 18)} À propos</h3>
           <p>Build Tracking Pro (anciennement AGENTA BTP) · version ${esc(VERSION_APP)}</p>
-          <p class="aide">Prototype : les données restent sur cet appareil. Pour installer l'application : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
+          <p class="aide">Les données sont gardées sur le serveur (Supabase) et, chiffrées, sur cet appareil pour le travail hors ligne. Pour installer l'application : menu du navigateur → « Ajouter à l'écran d'accueil ».</p>
         </section>
       </div>
     </div>
   `;
 
   conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
+    // Audit A6 : à la déconnexion, les données de l'entreprise sont effacées de ce téléphone
+    // (elles sont sur le serveur et reviendront à la prochaine connexion en ligne).
+    // On ne le fait QUE si tout a été envoyé au serveur : aucune saisie ne doit être perdue.
+    const code = codeCourant();
+    const synchronise = serveur.dernierContact(code) > 0;
+    const attente = synchronise ? await nombreEnAttente() : 0;
+    if (synchronise && attente && !await confirmer(`${attente} saisie(s) ne sont pas encore envoyées au serveur. Elles resteront sur ce téléphone (chiffrées) jusqu'à la prochaine connexion. Se déconnecter quand même ?`, { ok: 'Se déconnecter' })) return;
     await auth.deconnecter();
-    allerA('#/');
+    if (synchronise && !attente) {
+      await effacerDonneesLocales(code);
+      oublierSynchro(code);
+      toast('Déconnecté. Les données ont été retirées de ce téléphone (elles restent sur le serveur).', 'info');
+    }
+    location.hash = '#/';
+    location.reload();
   });
 
   conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
     if (!await confirmer('Se déconnecter et saisir le code d\'une autre entreprise ? Les données de chaque entreprise restent séparées et conservées sur cet appareil.', { ok: 'Changer d\'entreprise' })) return;
     await changerEntreprise();
+  });
+
+  /* ---------- Double authentification au choix (comptes non techniques) ---------- */
+  conteneur.querySelector('#btn-mfa-on')?.addEventListener('click', () => allerA('#/parametres/double-auth'));
+  conteneur.querySelector('#btn-mfa-off')?.addEventListener('click', async () => {
+    if (!await confirmer('Désactiver la double authentification ? Votre mot de passe suffira de nouveau pour vous connecter.', { ok: 'Désactiver', danger: true })) return;
+    try { await serveur.desactiverDoubleAuth(); toast('Double authentification désactivée', 'info'); rafraichir(); } catch (err) { toast(err.message, 'erreur'); }
   });
 
   conteneur.querySelector('#btn-mdp').addEventListener('click', async () => {

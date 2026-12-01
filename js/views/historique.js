@@ -12,6 +12,9 @@ import { icone } from '../icones.js';
 import { esc, dateHeureFr, options } from '../utils.js';
 import { exporterCsv } from '../export.js';
 import { etatVide } from '../app.js';
+import * as auth from '../auth.js';
+import { estConnecte } from '../serveur.js';
+import { journalAudit, LIBELLES_AUDIT } from '../support.js';
 
 const ACTIONS = {
   creation: { texte: 'Création', icone: 'plus', classe: 'ok' },
@@ -37,7 +40,24 @@ export async function afficher(conteneur, { query }) {
   const affichees = lignes.slice(0, 200); // limite pour rester rapide sur un petit téléphone
   const nomChantier = (id) => chantiers.find((c) => c.id === id)?.nom || '';
 
+  // Journal du SERVEUR (comptes, accès support, purges) : DG et DAF de l'entreprise, concepteurs
+  const voitServeur = ['dg', 'daf', 'concepteur'].includes(auth.utilisateurCourant()?.role) && estConnecte();
+  const audit = voitServeur ? await journalAudit(60).catch(() => []) : [];
+
   conteneur.innerHTML = `
+    ${voitServeur ? `
+      <section class="carte">
+        <h3>${icone('bouclier', 18)} Journal du serveur</h3>
+        <p class="aide">Actions sur les comptes, accès support des concepteurs, suppressions de messages. Enregistré par le serveur :
+          personne ne peut le modifier ni l'effacer.</p>
+        <ul class="journal-securite">
+          ${audit.map((j) => `<li>
+            <span class="js-date">${dateHeureFr(j.date)}</span>
+            <span><strong>${esc(j.identifiant || 'serveur')}</strong> · ${esc(LIBELLES_AUDIT[j.action] || j.action)}${j.cible ? ` — ${esc(j.cible)}` : ''}</span>
+          </li>`).join('') || '<li class="aide">Aucune action enregistrée pour l\'instant.</li>'}
+        </ul>
+      </section>
+      <h3 class="section-titre">Historique de cet appareil</h3>` : ''}
     <form class="barre-outils filtres-formulaire" id="filtres">
       <label class="champ champ-en-ligne"><span>Type</span><select name="type">
         <option value="">Tout</option><option value="saisies" ${f.type === 'saisies' ? 'selected' : ''}>Saisies et modifications</option>

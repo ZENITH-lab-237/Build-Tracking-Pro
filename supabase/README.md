@@ -1,7 +1,67 @@
-# Serveur Supabase de Build Tracking Pro
+# Serveurs Supabase de Build Tracking Pro
 
-Projet : `build-tracking-pro` (référence `trecjiqogwlsbirccqan`, région Paris `eu-west-3`, offre gratuite).
-Adresse : https://trecjiqogwlsbirccqan.supabase.co
+Deux projets séparés (audit A5 : ne jamais mélanger essais et vraies données), région Paris `eu-west-3`, offre gratuite :
+
+| Projet | Référence | Contenu |
+|---|---|---|
+| `build-tracking-pro` (**production**) | `trecjiqogwlsbirccqan` | Espace concepteurs et entreprises clientes (vraies données) |
+| `build-tracking-pro-test` (**démonstration**) | `jpuzsctvpphqaghncjvc` | Entreprise fictive DEMO (20 comptes du PDF de démonstration) |
+
+L'application choisit le serveur selon le code entreprise (`js/serveur.js`, `projetPour`). Le projet de
+démonstration a les mêmes migrations (0001 à 0008) ; sa fonction `gerer-comptes` n'a pas les actions des
+concepteurs (pas d'espace concepteurs en démonstration).
+
+## Cloudflare autour de Supabase (version 0.10) — À CONFIGURER
+
+**Anti-robot Turnstile** (widget « Build Tracking Pro », clé publique dans `js/antirobot.js`,
+domaines : `zenith-lab-237.github.io`, `localhost`) :
+- écran « code entreprise » : fonction `code-entreprise` (sans connexion, `verify_jwt = false`). La fonction
+  SQL `entreprise_existe` n'est plus appelable par le téléphone (migration 0008) ;
+- connexion : vérifiée par Supabase Auth lui-même.
+
+Réglages (production seulement ; la démonstration n'utilise pas l'anti-robot) :
+1. Cloudflare → Turnstile → « Build Tracking Pro » → Settings : copier la **Secret key**.
+2. Supabase (production) → Edge Functions → Secrets : `TURNSTILE_SECRET` = cette clé.
+3. Supabase (production) → Authentication → Attack Protection → **Enable Captcha protection**,
+   fournisseur **Turnstile**, même clé secrète.
+Après l'étape 3, les tests `serveur-*` qui se connectent en production (comptes concepteurs) échouent
+(un navigateur automatique est reconnu comme robot) : désactiver le captcha le temps des tests.
+
+**Sauvegarde de nuit dans R2** (`.github/workflows/sauvegarde-nuit.yml`, chaque nuit à 3 h 17, Douala) :
+compartiment `btp-sauvegardes` (juridiction UE), copies chiffrées protégées 30 jours puis effacées à 90 jours.
+Secrets GitHub à créer : `BASE_URL_PRODUCTION`, `PHRASE_SAUVEGARDE`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY` (clé R2 « Object Read & Write » limitée au compartiment `btp-sauvegardes`).
+
+## Modules métier sur le serveur (version 0.9)
+
+- Table `documents` : un document de l'application par ligne (collection, id, chantier, contenu JSON, version).
+- Lecture : `private.peut_lire_document` (entreprise, chantier, rôle) ; écriture : `enregistrer_document()`
+  seulement, qui appelle `private.refus_ecriture` (droits + règles métier) et détecte les conflits.
+- Journal d'audit automatique de chaque document (`private.auditer_document`, sans les photos).
+
+## Corrections de l'audit (version 0.8)
+
+- `acces_support` + `demander_acces_support`, `decider_acces_support`, `retirer_acces_support` (A1).
+- `journal_audit` (A7) ; `private.verifier_pieces` (A13) ; `private.mdp_temporaires` (A14) ;
+  `entreprise_existe` limité et sans raison sociale (A11) ; canal `presence-<code>` privé.
+- `private.aal_suffisant()` : double authentification exigée par le serveur pour les comptes qui l'ont activée.
+
+## Nettoyage après les tests automatiques (`tests/`)
+
+```sql
+-- PRODUCTION : entreprises de test
+delete from public.messages where entreprise_code like 'TEST%';
+delete from public.conversations where entreprise_code like 'TEST%';
+delete from auth.users where id in (select user_id from public.profils where entreprise_code like 'TEST%');
+delete from public.profils where entreprise_code like 'TEST%';
+delete from public.documents where entreprise_code like 'TEST%';
+update public.entreprises set parent_code = null where code like 'TEST%';
+delete from public.entreprises where code like 'TEST%';
+delete from public.journal_audit where entreprise_code like 'TEST%';
+delete from auth.mfa_factors where user_id = (select user_id from public.profils where identifiant = 'knh');
+-- DÉMONSTRATION : repartir de zéro (le DG recopiera les données de démonstration à sa connexion)
+delete from public.appels; delete from public.messages; delete from public.conversations; delete from public.documents;
+```
 
 ## Relais des appels vocaux (version 0.7.1) — À CONFIGURER
 
@@ -73,7 +133,11 @@ Requête utile : `select cree_le, statut, diagnostic from appels order by cree_l
 - `migrations/0002_concepteurs_filiales_messagerie.sql` : ajouts de la version 0.6.
 - `migrations/0003_securite_concepteurs_et_appels.sql` : double authentification, journal de sécurité, appels vocaux (0.7).
 - `migrations/0004_appels_diagnostic_et_relais.sql` : diagnostic des appels, appels restés ouverts (0.7.1).
+- `migrations/0005_audit_securite_lot1.sql` : corrections de l'audit, lot 1 (0.8).
+- `migrations/0006_double_auth_au_choix.sql` : double authentification au choix, exigée par le serveur (0.8).
+- `migrations/0007_modules_metier_serveur.sql` : modules métier sur le serveur, alerte « nouvel appareil » (0.9).
 - `functions/serveurs-appel/index.ts` : serveurs STUN/TURN pour les appels (clés du relais en secrets).
+- `functions/code-entreprise/index.ts` : écran « code entreprise » avec anti-robot Turnstile (v0.10).
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

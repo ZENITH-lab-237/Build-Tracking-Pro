@@ -967,3 +967,10 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 @media (prefers-reduced-motion: reduce) {
   .appel-onde, .appel-decrocher, .avatar-appel, .secoue, .qr-mfa { animation: none !important; }
 }
+
+/* Alerte : connexion d'un concepteur depuis un appareil jamais vu (journal de sécurité) */
+.journal-securite .js-nouvel_appareil { border-left-color: var(--attention-jauge); background: var(--attention-fond); }
+
+/* Anti-robot Cloudflare Turnstile (v0.10) : la case n'apparaît que si Cloudflare la demande */
+.zone-antirobot { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 200; }
+.zone-antirobot:empty { display: none; }

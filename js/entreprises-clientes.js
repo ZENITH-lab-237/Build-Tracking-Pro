@@ -10,7 +10,7 @@
  */
 
 import { sb, gererComptes, estConnecte } from './serveur.js';
-import { motDePasseTemporaire, utilisateurCourant, empreinte } from './auth.js';
+import { motDePasseTemporaire } from './auth.js';
 import { normaliserCode, codeValide } from './plateforme.js';
 
 const exigerServeur = () => {
@@ -29,21 +29,17 @@ export async function listerEntreprises() {
  * Crée une entreprise cliente. Renvoie { code, identifiant, motDePasse } du Directeur général :
  * à transmettre en main propre (affiché une seule fois, à changer à la première connexion).
  *   parentCode : code de la maison mère si c'est une filiale (facultatif)
- *   motDePasseConcepteur : redemandé pour créer l'accès "maintenance" des concepteurs dans l'entreprise
+ * (v0.8 : plus de compte « maintenance » créé avec le mot de passe du concepteur, faille A1 de l'audit.
+ *  Pour intervenir dans l'entreprise, le concepteur demande un ACCÈS SUPPORT que le DG accorde.)
  */
-export async function creerEntrepriseCliente({ code, raisonSociale, sigle, parentCode, motDePasseConcepteur }) {
+export async function creerEntrepriseCliente({ code, raisonSociale, sigle, parentCode }) {
   exigerServeur();
   const c = normaliserCode(code);
   if (!codeValide(c)) throw new Error('Code : 3 à 20 caractères (lettres, chiffres, tirets).');
-  const moi = utilisateurCourant();
-  if (moi?.mdp && (await empreinte(motDePasseConcepteur || '', moi.mdp.sel, moi.mdp.iterations)) !== moi.mdp.hash) {
-    throw new Error('Votre mot de passe de concepteur est incorrect.');
-  }
   const mdpDg = motDePasseTemporaire();
   await gererComptes('creer_entreprise', {
     entreprise: { code: c, raisonSociale: raisonSociale.trim(), sigle: sigle.trim(), parentCode: parentCode || null },
     motDePasseDg: mdpDg,
-    motDePasseMaintenance: motDePasseConcepteur,
   });
   return { code: c, identifiant: 'dg', motDePasse: mdpDg };
 }

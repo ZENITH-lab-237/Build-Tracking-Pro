@@ -1,0 +1,46 @@
+# Contrôles automatiques à chaque envoi sur GitHub (gratuits) — audit de sécurité, P1.
+#   1. Syntaxe : chaque fichier JavaScript de l'application doit se charger sans erreur.
+#   2. Liste hors ligne : tout fichier de js/ doit être dans la liste FICHIERS de sw.js.
+#   3. Pas de secret dans le code : aucune clé secrète Supabase (« service_role », « sb_secret_ »).
+#   4. Analyse de sécurité du code (Semgrep, règles publiques gratuites).
+name: Contrôles de sécurité
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  controles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntaxe JavaScript
+        run: |
+          for f in js/*.js js/views/*.js sw.js; do node --check "$f" || exit 1; done
+
+      - name: Fichiers disponibles hors ligne (sw.js)
+        run: |
+          manque=0
+          for f in js/*.js js/views/*.js; do
+            grep -q "'./$f'" sw.js || { echo "Absent de sw.js : $f"; manque=1; }
+          done
+          exit $manque
+
+      - name: Aucune clé secrète dans le code
+        run: |
+          if grep -rnE "service_role\"?\s*[:=]\s*['\"]ey|sb_secret_[A-Za-z0-9]" --include=*.js --include=*.html --include=*.ts . ; then
+            echo "Une clé SECRÈTE semble être dans le code : à retirer immédiatement et à régénérer dans Supabase."; exit 1
+          fi
+
+  semgrep:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analyse Semgrep (XSS, injections, secrets...) — rapport informatif, ne bloque pas
+        run: semgrep scan --config p/javascript --config p/secrets --exclude js/vendor --exclude tests

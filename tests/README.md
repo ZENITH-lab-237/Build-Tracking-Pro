@@ -1,0 +1,37 @@
+# Tests automatiques de Build Tracking Pro
+
+Tests « de bout en bout » : un vrai navigateur (Chromium, via Playwright) ouvre l'application,
+se connecte avec différents comptes et vérifie que **chaque rôle ne voit et ne fait que ce qu'il a le droit**
+(règles RLS du serveur, règles métier, double authentification...).
+
+| Fichier | Serveur | Ce qui est vérifié |
+|---|---|---|
+| `local-fonctionnel.test.js` | aucun (hors ligne) | Les 19 comptes de démonstration, droits par écran, budget, achats, stock, rapports, mot de passe temporaire, blocage après 5 échecs, maintenance refusée hors ligne |
+| `local-messagerie.test.js` | aucun (hors ligne) | Messagerie locale : hiérarchie (un ouvrier n'écrit pas au DG), vocaux, documents, photos |
+| `serveur-messagerie-concepteurs.test.js` | démonstration + production | Messagerie temps réel entre deux téléphones, file hors ligne, espace concepteurs (double authentification), maison mère et filiale, « Direction du groupe » |
+| `serveur-appels.test.js` | démonstration | Appels vocaux entre deux téléphones : accepté, refusé, manqué, appel hors règles refusé par le serveur |
+| `serveur-securite.test.js` | démonstration + production | Corrections de l'audit (lot 1) : accès support accordé par le DG, journal d'audit, pièces jointes contrôlées, mot de passe temporaire, présence privée, double authentification au choix |
+| `mise-a-jour.test.js` | démonstration | Téléphone utilisé avec une ancienne version, puis mis à jour : l'application doit démarrer (voir l'en-tête du fichier) |
+| `serveur-modules-metier.test.js` | démonstration | Modules métier sur le serveur : chaque rôle ne reçoit que ses chantiers, marges invisibles, seuils de validation, refus annulé sur le téléphone, temps réel, conflits, effacement à la déconnexion |
+
+## Lancer les tests
+
+Prérequis : Node.js 18+, `npm install playwright` (ou Playwright déjà installé), et les fichiers PRIVÉS
+`prive/identifiants-demo.json` et `prive/acces-concepteurs.json` (jamais dans le dépôt).
+
+```bash
+cd tests
+node local-fonctionnel.test.js          # quelques minutes, sans réseau
+node serveur-modules-metier.test.js     # demande le réseau
+```
+
+Chaque test affiche `RÉSULTAT : N réussies, 0 échec(s)`. Les captures d'écran vont dans `tests/captures/`.
+
+## À savoir
+
+- Les tests « serveur » écrivent sur les VRAIS serveurs : une entreprise `TEST-…` est créée en production
+  (espace concepteurs). Il faut la supprimer ensuite (requêtes de nettoyage dans `supabase/README.md`).
+- Les tests de concepteurs utilisent le compte `knh` : ils configurent sa double authentification (le code
+  à 6 chiffres est calculé par le test). Après les tests, effacer ce facteur pour que la personne configure
+  SON téléphone. Ne jamais utiliser un compte dont la double authentification est déjà configurée.
+- À lancer après **chaque** modification des règles du serveur (dossier `supabase/`) ou des droits (`js/auth.js`).

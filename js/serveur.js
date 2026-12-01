@@ -19,20 +19,45 @@
  * serveur "gerer-comptes" (supabase/functions/gerer-comptes).
  */
 
-export const SERVEUR = {
-  url: 'https://trecjiqogwlsbirccqan.supabase.co',
-  cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi',
-};
+import { jetonAntiRobot } from './antirobot.js';
+import { codeCourant } from './plateforme.js';
 
-let client = null;
+/**
+ * DEUX serveurs séparés (audit A5 : ne jamais mélanger essais et vraies données) :
+ *   - PRODUCTION : les entreprises clientes et l'espace concepteurs (vraies données) ;
+ *   - DÉMONSTRATION : l'entreprise fictive DEMO (comptes du PDF de démonstration, essais, formations).
+ * Le choix se fait par le code entreprise. Chaque serveur a sa propre session sur le téléphone.
+ */
+export const PROJETS = {
+  // antirobot : la connexion et l'écran du code entreprise demandent un jeton Cloudflare Turnstile
+  // (vérifié par le serveur quand la clé secrète y est configurée). Pas sur le serveur de démonstration.
+  production: { url: 'https://trecjiqogwlsbirccqan.supabase.co', cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi', session: 'btp-serveur-session', antirobot: true },
+  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo', antirobot: false },
+};
+/** Serveur d'une entreprise (DEMO -> démonstration, toutes les autres -> production) */
+export const projetPour = (code) => (code === 'DEMO' ? PROJETS.demonstration : PROJETS.production);
+/** Adresse du serveur de l'entreprise ouverte */
+export const urlServeur = () => projetPour(codeCourant()).url;
+
+const clients = new Map(); // un client Supabase par serveur
 let connecte = false;      // vrai quand une session serveur valide est ouverte
 let profil = null;         // profil serveur de la personne connectée
 let niveauAuth = 'aal1';   // "aal1" = mot de passe seul ; "aal2" = mot de passe + code à 6 chiffres
+let niveauSuivant = 'aal1'; // "aal2" si le compte a activé la double authentification
 
-/** Prévient l'application qu'une session serveur COMPLÈTE est ouverte (messagerie, temps réel...) */
+/** Comptes techniques : double authentification OBLIGATOIRE (concepteurs, maintenance) */
+export const ROLES_DOUBLE_AUTH_OBLIGATOIRE = ['concepteur', 'developpeur'];
+
+/**
+ * Prévient l'application qu'une session serveur COMPLÈTE est ouverte (messagerie, temps réel...).
+ * Si le compte a activé la double authentification (ou est un compte technique) et que le code
+ * n'a pas encore été saisi, on prévient plutôt l'application qu'il faut le demander.
+ */
 function annoncerConnexion() {
-  // Un concepteur n'est "connecté" qu'après la double authentification
-  if (profil?.role === 'concepteur' && niveauAuth !== 'aal2') return;
+  if (niveauAuth !== 'aal2' && (ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(profil?.role) || niveauSuivant === 'aal2')) {
+    window.dispatchEvent(new CustomEvent('btp:code-requis'));
+    return;
+  }
   window.dispatchEvent(new CustomEvent('btp:serveur-connecte'));
 }
 
@@ -41,18 +66,23 @@ async function lireNiveau() {
   try {
     const { data } = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
     niveauAuth = data?.currentLevel || 'aal1';
-  } catch { niveauAuth = 'aal1'; }
+    niveauSuivant = data?.nextLevel || 'aal1';
+  } catch { niveauAuth = 'aal1'; niveauSuivant = 'aal1'; }
   return niveauAuth;
 }
 
-/** Le client Supabase (bibliothèque chargée par index.html : js/vendor/supabase.js) */
-export function sb() {
-  if (!client && window.supabase?.createClient) {
-    client = window.supabase.createClient(SERVEUR.url, SERVEUR.cle, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'btp-serveur-session' },
-    });
+/**
+ * Le client Supabase du serveur de l'entreprise (bibliothèque chargée par index.html : js/vendor/supabase.js).
+ *   code : entreprise concernée (par défaut : celle qui est ouverte)
+ */
+export function sb(code = codeCourant()) {
+  const p = projetPour(code);
+  if (!clients.has(p.url) && window.supabase?.createClient) {
+    clients.set(p.url, window.supabase.createClient(p.url, p.cle, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: p.session },
+    }));
   }
-  return client;
+  return clients.get(p.url) || null;
 }
 
 /** Adresse e-mail technique d'un compte (les employés ne la voient jamais) */
@@ -86,10 +116,21 @@ async function chargerProfil(code) {
 export async function connecter(identifiant, motDePasse, code) {
   if (!sb() || !navigator.onLine) return null;
   try {
-    const { error } = await avecDelai(sb().auth.signInWithPassword({ email: emailPour(identifiant, code), password: motDePasse }));
+    // Jeton anti-robot (Cloudflare Turnstile), exigé par le serveur de production quand la
+    // « Captcha protection » de Supabase Auth est activée. Un jeton neuf à chaque essai.
+    const captchaToken = projetPour(code).antirobot ? await jetonAntiRobot('connexion') : '';
+    const { error } = await avecDelai(sb().auth.signInWithPassword({
+      email: emailPour(identifiant, code), password: motDePasse, ...(captchaToken ? { options: { captchaToken } } : {}),
+    }), 30000);
+    // Refus de l'anti-robot : on le dit (sinon la personne croirait son mot de passe faux)
+    if (error && (error.code === 'captcha_failed' || /captcha/i.test(error.message || ''))) { connecte = false; return { antirobot: true }; }
+    // Compte DÉSACTIVÉ par la direction : on le signale (les données locales seront effacées)
+    if (error?.code === 'user_banned' || /banned/i.test(error?.message || '')) { connecte = false; return { desactive: true }; }
     if (error) { connecte = false; return null; }
     profil = await avecDelai(chargerProfil(code));
+    if (profil && profil.actif === false) { profil = null; connecte = false; return { desactive: true }; }
     connecte = Boolean(profil);
+    if (connecte) noterContact(code);
     await lireNiveau();
     if (connecte) annoncerConnexion();
     return profil;
@@ -99,6 +140,15 @@ export async function connecter(identifiant, motDePasse, code) {
   }
 }
 
+/**
+ * Dernier contact réussi avec le serveur, par entreprise (audit A6) : au-delà de 72 h sans contact,
+ * l'application exige une connexion en ligne avant de rouvrir les données de l'appareil.
+ */
+const cleContact = (code) => `btp_dernier_contact_${code}`;
+function noterContact(code) { localStorage.setItem(cleContact(code), String(Date.now())); }
+/** Date (ms) du dernier contact avec le serveur, ou 0 si jamais */
+export const dernierContact = (code) => Number(localStorage.getItem(cleContact(code)) || 0);
+
 /** Reprend la session serveur gardée sur l'appareil (au démarrage) */
 export async function restaurer(code) {
   if (!sb()) return null;
@@ -106,7 +156,9 @@ export async function restaurer(code) {
     const { data: { session } } = await sb().auth.getSession();
     if (!session) return null;
     profil = navigator.onLine ? await avecDelai(chargerProfil(code)) : null;
+    if (profil && profil.actif === false) { profil = null; connecte = false; return { desactive: true }; }
     connecte = Boolean(profil);
+    if (connecte) noterContact(code);
     await lireNiveau();
     if (connecte) annoncerConnexion();
     return profil;
@@ -131,13 +183,22 @@ export async function changerMotDePasse(nouveau) {
   return !error;
 }
 
-/** Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable) */
+/**
+ * Écran du code entreprise : le code existe-t-il sur le serveur ? (null si injoignable)
+ * Passe par la fonction serveur « code-entreprise » (v0.10) qui vérifie d'abord le jeton anti-robot,
+ * puis limite les essais (20 par adresse et par 10 minutes). Refus : { erreur }.
+ */
 export async function entrepriseExiste(code) {
-  if (!sb() || !navigator.onLine) return null;
+  if (!sb(code) || !navigator.onLine) return null;
   try {
-    const { data, error } = await avecDelai(sb().rpc('entreprise_existe', { p_code: code }));
-    if (error) return null;
-    return data?.[0] || false;
+    const jeton = projetPour(code).antirobot ? await jetonAntiRobot('code') : '';
+    const { data, error } = await avecDelai(sb(code).functions.invoke('code-entreprise', { body: { code, jeton } }), 30000);
+    if (error) {
+      let message = '';
+      try { message = (await error.context.json()).erreur || ''; } catch { /* réponse non lisible */ }
+      return message ? { erreur: message } : null;
+    }
+    return data?.entreprise || false;
   } catch {
     return null;
   }
@@ -187,6 +248,10 @@ export async function synchroniserCompte(u) {
 
 /** Vrai si la session serveur a passé la double authentification */
 export const doubleAuthFaite = () => connecte && niveauAuth === 'aal2';
+/** Vrai si le compte a ACTIVÉ la double authentification (application d'authentification configurée) */
+export const doubleAuthActivee = () => niveauSuivant === 'aal2';
+/** Vrai si le serveur attend le code à 6 chiffres pour cette session */
+export const codeDemande = () => connecte && niveauSuivant === 'aal2' && niveauAuth !== 'aal2';
 
 /** Le compte a-t-il déjà une application d'authentification configurée ? Renvoie son facteur ou null */
 export async function facteurConfigure() {
@@ -229,9 +294,23 @@ export async function verifierCode(factorId, code) {
   if (error) throw new Error('Code incorrect ou expiré. Utilisez le code affiché en ce moment');
   await lireNiveau();
   if (niveauAuth !== 'aal2') throw new Error('Vérification incomplète. Réessayez.');
-  sb().rpc('noter_connexion_concepteur', { p_appareil: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
+  if (profil?.role === 'concepteur') sb().rpc('noter_connexion_concepteur', { p_appareil: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
   annoncerConnexion();
   return true;
+}
+
+/**
+ * Désactive la double authentification du compte (choix personnel, écran « Mon compte »).
+ * Le serveur l'exige : la session doit avoir passé le code (aal2). Interdit aux comptes techniques.
+ */
+export async function desactiverDoubleAuth() {
+  if (ROLES_DOUBLE_AUTH_OBLIGATOIRE.includes(profil?.role)) throw new Error('Obligatoire pour ce compte.');
+  const f = await facteurConfigure();
+  if (!f) return;
+  const { error } = await avecDelai(sb().auth.mfa.unenroll({ factorId: f.id }));
+  if (error) throw new Error('Désactivation impossible : reconnectez-vous avec votre code puis réessayez.');
+  await sb().auth.refreshSession().catch(() => {});
+  await lireNiveau();
 }
 
 /** Journal de sécurité des concepteurs (connexions, créations d'entreprises, réinitialisations) */
