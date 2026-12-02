@@ -995,3 +995,13 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .porte-etat { margin: 0 0 14px; font-weight: 600; color: #2b3a52; }
 .porte-etat.porte-erreur { color: #c92a2a; font-weight: 500; }
 .porte-note { margin: 16px 0 0; font-size: .78rem; color: #8a94a6; }
+
+/* Connexion rapide (v0.12) : écran « Application verrouillée » et choix de la méthode */
+.deverrouillage-personne { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.deverrouillage-personne h2 { margin: 0; }
+.deverrouillage-personne .aide { margin: 2px 0 0; }
+.champ-pin { font-size: 1.6rem; letter-spacing: .5em; text-align: center; }
+.deverrouillage-liens { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 6px; }
+.choix-methodes { display: grid; gap: 6px; margin: 10px 0 12px; }
+.choix-methodes small { color: var(--texte-doux, #6b7280); }
+.actions-ligne { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -25,6 +25,7 @@ import { verifierAuDemarrage, surveillerAbsence } from './antirobot.js';
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
 import * as vueConnexion from './views/connexion.js';
+import * as vueDeverrouillage from './views/deverrouillage.js';
 import * as vueMotDePasse from './views/mot-de-passe.js';
 import * as vueDoubleAuth from './views/double-auth.js';
 import * as vueAccueil from './views/accueil.js';
@@ -237,6 +238,13 @@ async function router() {
     });
   }
 
+  // Session verrouillée (connexion rapide choisie) : PIN, empreinte ou code (v0.12)
+  if (!u && auth.compteVerrouille()) {
+    entete.hidden = true;
+    dessinerNavigation('');
+    return vueDeverrouillage.afficher(conteneur, {}, (userConnecte) => (userConnecte ? allerA(pageAccueil(userConnecte)) : router()));
+  }
+
   // Pas connecté : écran de connexion obligatoire
   if (!u) {
     entete.hidden = true;
@@ -374,12 +382,13 @@ async function demarrer() {
 
   // Page « Vérification de sécurité » (Cloudflare) AVANT d'afficher l'application, si personne
   // n'est connecté depuis plus de 30 minutes ; puis surveillance des déconnexions (v0.11)
-  await verifierAuDemarrage(() => Boolean(auth.utilisateurCourant()));
+  // (une session verrouillée compte comme « connecté » : PIN / empreinte suffisent)
+  await verifierAuDemarrage(() => Boolean(auth.utilisateurCourant() || auth.compteVerrouille()));
   surveillerAbsence();
 
   demarrerSynchronisation();
-  auth.surveillerInactivite(() => {
-    toast('Déconnecté après une période d\'inactivité', 'info');
+  auth.surveillerInactivite((verrouillee) => {
+    toast(verrouillee ? 'Application verrouillée après une période d\'inactivité' : 'Déconnecté après une période d\'inactivité', 'info');
     router();
   });
 

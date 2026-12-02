@@ -12,6 +12,8 @@ se connecte avec différents comptes et vérifie que **chaque rôle ne voit et n
 | `serveur-appels.test.js` | démonstration | Appels vocaux entre deux téléphones : accepté, refusé, manqué, appel hors règles refusé par le serveur |
 | `serveur-securite.test.js` | démonstration + production | Corrections de l'audit (lot 1) : accès support accordé par le DG, journal d'audit, pièces jointes contrôlées, mot de passe temporaire, présence privée, double authentification au choix |
 | `mise-a-jour.test.js` | démonstration | Téléphone utilisé avec une ancienne version, puis mis à jour : l'application doit démarrer (voir l'en-tête du fichier) |
+| `local-deverrouillage.test.js` | aucun (hors ligne) | Connexion rapide (v0.12) : code PIN (PIN faciles refusés, 5 erreurs = PIN effacé), empreinte avec un capteur virtuel (signature vérifiée, signature falsifiée refusée), verrouillage après 30 min, retour au mot de passe |
+| `serveur-deverrouillage-code.test.js` | démonstration | Connexion rapide par le code de l'application d'authentification, vérifié par le serveur (remise en état à la fin) |
 | `serveur-modules-metier.test.js` | démonstration | Modules métier sur le serveur : chaque rôle ne reçoit que ses chantiers, marges invisibles, seuils de validation, refus annulé sur le téléphone, temps réel, conflits, effacement à la déconnexion |
 
 ## Lancer les tests

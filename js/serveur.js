@@ -167,6 +167,17 @@ export async function restaurer(code) {
   }
 }
 
+/**
+ * Verrouillage de l'application (connexion rapide, v0.12) : la session serveur reste sur l'appareil
+ * mais n'est plus utilisée (messagerie, appels, temps réel arrêtés) jusqu'au déverrouillage,
+ * qui la reprend avec restaurer().
+ */
+export function suspendre() {
+  connecte = false;
+  profil = null;
+  window.dispatchEvent(new CustomEvent('btp:serveur-deconnecte'));
+}
+
 export async function deconnecter() {
   connecte = false;
   profil = null;

@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.11)
+# Sécurité de Build Tracking Pro (état de la version 0.12)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -24,6 +24,12 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 - Les concepteurs n'ont **aucun accès** aux entreprises clientes, sauf un **accès support** demandé avec un
   motif, accordé par le DG de l'entreprise, limité dans le temps (1 à 72 h), retirable, journalisé.
 - Compte désactivé : plus de connexion, données effacées du téléphone à la reconnexion suivante.
+
+- Connexion rapide au choix (v0.12, « Mon compte ») : code PIN, empreinte / visage (clé d'accès WebAuthn, signature
+  vérifiée par l'application) ou code de l'application d'authentification (vérifié par le serveur). Ce n'est qu'un
+  DÉVERROUILLAGE sur l'appareil après une connexion par mot de passe : verrouillage après 30 min d'inactivité,
+  mot de passe redemandé au moins tous les 7 jours et après « Se déconnecter », 5 erreurs de PIN = PIN effacé.
+  PIN rangé sous forme d'empreinte PBKDF2 sur l'appareil (jamais envoyé). Interdit aux comptes concepteurs.
 
 ## 3. Traçabilité
 

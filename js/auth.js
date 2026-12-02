@@ -20,6 +20,7 @@ import * as db from './db.js';
 import { nouvelId } from './utils.js';
 import { codeCourant } from './plateforme.js';
 import * as serveur from './serveur.js';
+import * as deverrouillage from './deverrouillage.js';
 
 /* ------------------------------------------------------------------ */
 /* Rôles                                                               */
@@ -328,7 +329,8 @@ export async function connecter(identifiant, motDePasse) {
   const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
   utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
   await db.ecrire('utilisateurs', utilisateur);
-  localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
+  // connexionMdp : départ des 7 jours pendant lesquels la connexion rapide (PIN, empreinte…) est permise
+  localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now(), connexionMdp: Date.now() }));
   await tracerConnexion(u, true, id);
   // Session serveur (messagerie, comptes partagés), ouverte en arrière-plan pour ne pas
   // ralentir la connexion sur un réseau lent. Sans réseau, on continue sur l'appareil.
@@ -370,6 +372,8 @@ async function compteDesactive() {
 
 /** Déconnexion : on oublie l'utilisateur et on invalide le jeton */
 export async function deconnecter() {
+  if (!utilisateur && verrouille) utilisateur = verrouille; // abandon d'une session verrouillée
+  verrouille = null;
   if (utilisateur) {
     const u = await db.lire('utilisateurs', utilisateur.id);
     if (u) await db.ecrire('utilisateurs', { ...u, jetonSession: null });
@@ -388,9 +392,17 @@ export async function restaurerSession() {
     const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (!session) return null;
     const u = await db.lire('utilisateurs', session.id);
-    const valide = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '')
-      && Date.now() - session.derniereActivite < delaiInactivite(u);
-    if (!valide) { localStorage.removeItem(cleSession()); return null; }
+    const authentique = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '');
+    // Connexion rapide (v0.12) : au lieu de déconnecter, l'application reste VERROUILLÉE
+    // (PIN, empreinte ou code demandés) si la méthode est active et le mot de passe récent
+    if (authentique && verrouillagePossible(u, session)
+        && (session.verrouille || Date.now() - session.derniereActivite >= delaiInactivite(u))) {
+      localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: true }));
+      verrouille = u;
+      return null;
+    }
+    const valide = authentique && !session.verrouille && Date.now() - session.derniereActivite < delaiInactivite(u);
+    if (!valide) { localStorage.removeItem(cleSession()); if (authentique) await serveur.deconnecter(); return null; }
     const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     if (p?.desactive) { await compteDesactive().catch(() => {}); return null; }
     const dernier = serveur.dernierContact(codeCourant());
@@ -447,8 +459,87 @@ export function surveillerInactivite(surExpiration) {
   setInterval(async () => {
     const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (utilisateur && session && Date.now() - session.derniereActivite > delaiInactivite(utilisateur)) {
-      await deconnecter();
-      surExpiration();
+      // Méthode rapide choisie : verrouillage (PIN, empreinte…) ; sinon déconnexion complète
+      const verrouillee = verrouiller();
+      if (!verrouillee) await deconnecter();
+      surExpiration(verrouillee);
     }
   }, 30 * 1000);
+}
+
+/* ============================================================================================
+ * Connexion rapide : verrouillage et déverrouillage (v0.12, voir deverrouillage.js)
+ * ============================================================================================ */
+
+let verrouille = null; // compte dont la session est verrouillée (en attente du PIN, de l'empreinte…)
+
+/** Verrouillage permis : méthode rapide active et dernière connexion par mot de passe de moins de 7 jours */
+function verrouillagePossible(u, session) {
+  return Boolean(deverrouillage.methodeActive(u)) && session?.connexionMdp
+    && Date.now() - session.connexionMdp < deverrouillage.VALIDITE_MS;
+}
+
+/** Compte verrouillé sur cet appareil (affiché sur l'écran de déverrouillage), ou null */
+export const compteVerrouille = () => verrouille;
+
+/**
+ * Verrouille l'application (inactivité, ou bouton « Verrouiller maintenant ») si la personne a
+ * choisi une méthode rapide. Renvoie false si ce n'est pas possible (il faut alors déconnecter).
+ * Les données et la session serveur restent sur l'appareil ; plus rien n'est affiché.
+ */
+export function verrouiller() {
+  const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
+  if (!utilisateur || !session || !verrouillagePossible(utilisateur, session)) return false;
+  localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: true }));
+  verrouille = utilisateur;
+  utilisateur = null;
+  serveur.suspendre(); // messagerie, appels et temps réel arrêtés jusqu'au déverrouillage
+  return true;
+}
+
+/**
+ * Déverrouille avec la méthode choisie. valeur = le PIN ou le code à 6 chiffres (rien pour l'empreinte).
+ * Renvoie l'utilisateur, ou lance une erreur lisible. Si la méthode est épuisée (trop d'erreurs),
+ * la session est abandonnée : le mot de passe devient obligatoire.
+ */
+export async function deverrouiller(valeur = '') {
+  const u = verrouille;
+  if (!u) throw new Error('Aucune session à déverrouiller.');
+  const methode = deverrouillage.methodeActive(u);
+  let p;
+  try {
+    if (methode === 'pin') await deverrouillage.verifierPin(u.id, valeur);
+    else if (methode === 'biometrie') await deverrouillage.verifierBiometrie(u.id);
+    else if (methode === 'code') {
+      // Code de l'application d'authentification : vérifié par le SERVEUR (réseau nécessaire)
+      if (!navigator.onLine) throw new Error('Sans réseau, le code ne peut pas être vérifié : utilisez le mot de passe.');
+      p = await serveur.restaurer(codeCourant());
+      if (!p || p.desactive) throw new Error('Session expirée sur le serveur : connectez-vous avec le mot de passe.');
+      const facteur = await serveur.facteurConfigure();
+      if (!facteur) throw new Error('Double authentification désactivée : connectez-vous avec le mot de passe.');
+      await serveur.verifierCode(facteur.id, valeur);
+    } else throw new Error('Aucune méthode rapide : connectez-vous avec le mot de passe.');
+  } catch (err) {
+    await tracerConnexion(u, false, u.identifiant);
+    if (err.epuise) await deconnecter();
+    throw err;
+  }
+  // Même règles qu'à la reprise d'une session : compte désactivé, 72 h sans serveur
+  if (p === undefined) p = await serveur.restaurer(codeCourant());
+  if (p?.desactive) { await compteDesactive().catch(() => {}); throw new Error('Ce compte est désactivé. Contactez la direction.'); }
+  const dernier = serveur.dernierContact(codeCourant());
+  if (!p && dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) { await deconnecter(); throw new Error(MESSAGE_72H); }
+  const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
+  localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: false, derniereActivite: Date.now() }));
+  utilisateur = await db.lire('utilisateurs', u.id) || u;
+  verrouille = null;
+  await tracerConnexion(utilisateur, true, u.identifiant);
+  return utilisateur;
+}
+
+/** Vérifie le mot de passe de la personne connectée (avant d'activer une méthode rapide) */
+export async function verifierMotDePasse(motDePasse) {
+  const u = utilisateur && await db.lire('utilisateurs', utilisateur.id);
+  if (!u?.mdp) return false;
+  return egal(await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations), u.mdp.hash);
 }
