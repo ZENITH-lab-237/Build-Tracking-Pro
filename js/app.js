@@ -20,6 +20,7 @@ import { demarrerDiagnostic } from './diagnostic.js';
 import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
 import { VERSION_APP } from './version.js';
+import { verifierAuDemarrage, surveillerAbsence } from './antirobot.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
@@ -370,6 +371,11 @@ async function demarrer() {
   const code = plateforme.codeMemorise();
   if (code && await plateforme.trouverEntreprise(code)) await ouvrirEntreprise(code);
   else plateforme.oublierCode();
+
+  // Page « Vérification de sécurité » (Cloudflare) AVANT d'afficher l'application, si personne
+  // n'est connecté depuis plus de 30 minutes ; puis surveillance des déconnexions (v0.11)
+  await verifierAuDemarrage(() => Boolean(auth.utilisateurCourant()));
+  surveillerAbsence();
 
   demarrerSynchronisation();
   auth.surveillerInactivite(() => {

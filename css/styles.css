@@ -977,3 +977,21 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
   background: var(--surface, #fff); padding: 10px 10px 6px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
 .zone-antirobot::before { content: 'Vérification anti-robot'; display: block; font-size: .8rem; opacity: .7; margin: 0 0 6px 4px; }
 .zone-antirobot:empty { display: none; }
+
+/* Page « Vérification de sécurité » avant l'application (v0.11) */
+.porte-antirobot { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; padding: 20px;
+  background: radial-gradient(circle at 30% 20%, #1d2e4a, #0f1b2d 70%); color: #fff; overflow-y: auto;
+  transition: opacity .25s ease; }
+.porte-antirobot.porte-sortie { opacity: 0; pointer-events: none; }
+.porte-carte { width: min(420px, 100%); background: #fff; color: #1a2233; border-radius: 20px; padding: 28px 24px 20px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.35); text-align: center; }
+.porte-marque { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 18px; font-size: 1.05rem; }
+.porte-marque img { border-radius: 10px; }
+.porte-icone { width: 56px; height: 56px; margin: 0 auto 12px; display: grid; place-items: center; border-radius: 16px;
+  background: #fdeee4; color: #e8590c; }
+.porte-carte h1 { font-size: 1.45rem; margin: 0 0 8px; }
+.porte-texte { margin: 0 0 18px; color: #556070; line-height: 1.5; }
+.porte-cadre { min-height: 70px; display: flex; justify-content: center; margin-bottom: 10px; }
+.porte-etat { margin: 0 0 14px; font-weight: 600; color: #2b3a52; }
+.porte-etat.porte-erreur { color: #c92a2a; font-weight: 500; }
+.porte-note { margin: 16px 0 0; font-size: .78rem; color: #8a94a6; }

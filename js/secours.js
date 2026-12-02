@@ -15,8 +15,11 @@
   }
   // 1. Rien après 12 secondes : on propose de réparer
   var bloque = false;
-  setTimeout(function () {
+  setTimeout(function attendre() {
     if (bloque) return; // le message plus précis "Mise à jour en attente" est déjà affiché
+    // Page de vérification anti-robot affichée (v0.11) : la personne est en train de la passer ;
+    // on recompte 12 secondes après la fin de la vérification
+    if (window.__btpPorte) { setTimeout(attendre, 12000); return; }
     montrer("L'application ne démarre pas", 'Le chargement prend trop de temps. Vérifiez la connexion, puis touchez « Réparer ».');
   }, 12000);
   // 2. Mise à jour bloquée par une ancienne version encore ouverte

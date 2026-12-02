@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.10)
+# Sécurité de Build Tracking Pro (état de la version 0.11)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -37,6 +37,8 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 
 - Politique de sécurité du contenu (CSP) : aucun script écrit dans la page, seuls l'application et les
   serveurs Supabase sont autorisés. Textes saisis par les utilisateurs toujours « échappés » avant affichage.
+- Page « Vérification de sécurité » (Cloudflare Turnstile) avant l'application, redemandée après 30 minutes
+  déconnecté de son compte (v0.11) ; c'est le serveur qui contrôle le jeton (la page seule ne suffirait pas).
 - Anti-robot Cloudflare Turnstile sur l'écran « code entreprise » et la connexion (v0.10), en plus de la
   limite de 20 essais par adresse IP et du blocage après 5 échecs.
 - Sauvegarde chiffrée CHAQUE NUIT dans Cloudflare R2 (Europe), copies non effaçables pendant 30 jours (v0.10).

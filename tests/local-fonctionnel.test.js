@@ -21,6 +21,7 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
   const b = await chromium.launch();
   const nouveauContexte = async (vp) => {
     const ctx = await b.newContext({ viewport: vp, serviceWorkers: 'block' });
+    await ctx.route(/challenges\.cloudflare\.com/, (r) => r.fulfill({ contentType: 'application/javascript', body: require('fs').readFileSync(require('path').join(__dirname, 'faux-turnstile.js')) })); // anti-robot factice
     await ctx.route(/supabase\.co/, (route) => route.abort()); // test du MODE LOCAL : pas de serveur
   await ctx.route('https://btp.test/**', (route) => {
       let p = new URL(route.request().url()).pathname; if (p === '/') p = '/index.html';
@@ -52,7 +53,11 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
   const deconnecter = async () => { await page.goto(URL0 + '#/parametres'); await page.click('#btn-deconnexion'); await page.waitForSelector('#form-connexion'); };
   const dlgOk = () => page.click('dialog[open] button[type=submit]');
 
-  await page.goto(URL0); await page.waitForSelector('#form-code');
+  // v0.11 : page « Vérification de sécurité » AVANT l'application (anti-robot factice dans les tests)
+  await page.goto(URL0); await page.waitForSelector('#porte-antirobot');
+  verif(await page.locator('#porte-antirobot h1').innerText() === 'Vérification de sécurité', 'page anti-robot avant l\'application');
+  await page.waitForSelector('#porte-antirobot', { state: 'detached' });
+  await page.waitForSelector('#form-code');
   await shot('00-code-entreprise');
   await page.fill('#form-code input[name=code]', 'INCONNU'); await page.click('#form-code button[type=submit]');
   await page.waitForSelector('#erreur-code:not([hidden])');
@@ -205,6 +210,22 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
   await p2.emulateMedia({ colorScheme: 'dark' });
   await p2.goto(URL0 + '#/tableau-de-bord'); await p2.waitForSelector('.tuiles'); await p2.waitForTimeout(300);
   await p2.screenshot({ path: '14-sombre-ordi.png' });
+
+  // v0.11 : la vérification revient après plus de 30 minutes DÉCONNECTÉ, pas quand on est connecté
+  const vieillir = (pg) => pg.evaluate(() => localStorage.setItem('btp_antirobot_activite', String(Date.now() - 31 * 60 * 1000)));
+  const retour = (pg) => pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await vieillir(p2); await retour(p2); await p2.waitForTimeout(300);
+  verif(await p2.locator('#porte-antirobot').count() === 0, 'connecté : pas de page anti-robot même après 30 min');
+  await connecter('dg'); await page.waitForSelector('#entete:not([hidden])');
+  await deconnecter();
+  await page.waitForTimeout(300);
+  verif(await page.locator('#porte-antirobot').count() === 0, 'déconnecté depuis moins de 30 min : pas de page anti-robot');
+  await vieillir(page); await page.click('input[name=identifiant]').catch(() => {});
+  const revenue = await page.waitForSelector('#porte-antirobot', { timeout: 3000 }).then(() => true, () => false);
+  verif(revenue, 'déconnecté depuis plus de 30 min : la page anti-robot revient pour se reconnecter');
+  await page.waitForSelector('#porte-antirobot', { state: 'detached' });
+  await vieillir(page); await page.reload();
+  verif(await page.waitForSelector('#porte-antirobot', { timeout: 3000 }).then(() => true, () => false), 'réouverture après 30 min déconnecté : page anti-robot avant l\'application');
 
   console.log(`\nRÉSULTAT : ${ok} vérifications réussies, ${ko} échec(s)`);
   console.log('ERREURS NAVIGATEUR :', erreurs.length ? erreurs : 'aucune');

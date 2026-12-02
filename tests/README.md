@@ -29,6 +29,11 @@ Chaque test affiche `RÉSULTAT : N réussies, 0 échec(s)`. Les captures d'écra
 
 ## À savoir
 
+- Anti-robot (v0.10–0.11) : les tests remplacent le script Cloudflare Turnstile par `faux-turnstile.js`
+  (un navigateur automatique est reconnu comme robot par le vrai). Le serveur de PRODUCTION refuse ce faux
+  jeton dès que `TURNSTILE_SECRET` / le captcha Supabase sont activés : les parties « production » des tests
+  `serveur-*` (code CONCEPT-…, comptes concepteurs) ne passent alors plus. Les désactiver le temps des tests.
+
 - Les tests « serveur » écrivent sur les VRAIS serveurs : une entreprise `TEST-…` est créée en production
   (espace concepteurs). Il faut la supprimer ensuite (requêtes de nettoyage dans `supabase/README.md`).
 - Les tests de concepteurs utilisent le compte `knh` : ils configurent sa double authentification (le code
