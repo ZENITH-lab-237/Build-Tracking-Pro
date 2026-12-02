@@ -1,0 +1,100 @@
+/**
+ * Droits par rôle pour l'assistant IA (version 0.14).
+ *
+ * COPIE de DROITS et SEUILS_VALIDATION de js/auth.js (mêmes règles que les écrans et que le serveur,
+ * migration 0007) : à modifier EN MÊME TEMPS que js/auth.js. Le test tests/local-assistant-droits.test.js
+ * vérifie que les deux copies sont identiques.
+ *
+ * Sert à deux choses :
+ *   1. dire à l'IA ce que la personne PEUT et NE PEUT PAS faire, et à qui s'adresser sinon ;
+ *   2. ne mettre dans le résumé chiffré que ce que son rôle voit à l'écran (en plus des règles RLS).
+ */
+export const DROITS: Record<string, string[]> = {
+  voirTableauBord:    ['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'],
+  voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
+  voirMarges:         ['dg', 'daf', 'comptable'],
+  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
+  voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
+  exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
+  creerChantier:      ['dg', 'directeur_technique'],
+  gererEquipes:       ['dg', 'directeur_technique', 'directeur_travaux'],
+  modifierBudget:     ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
+  supprimerBudget:    ['dg'],
+  modifierAvancement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier'],
+  saisirDepense:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_materiel'],
+  voirAchatsStocks:   ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse'],
+  creerDemandeAchat:  ['conducteur', 'chef_chantier', 'magasinier', 'responsable_achats', 'responsable_materiel', 'directeur_travaux', 'directeur_technique'],
+  validerAchat:       ['dg', 'daf', 'directeur_technique', 'directeur_travaux', 'conducteur'],
+  passerCommande:     ['responsable_achats', 'magasinier', 'dg'],
+  receptionner:       ['magasinier', 'chef_chantier', 'responsable_achats'],
+  mouvementStock:     ['magasinier', 'chef_chantier', 'responsable_materiel'],
+  gererArticles:      ['responsable_achats', 'magasinier', 'dg'],
+  rapportJournalier:  ['chef_chantier', 'conducteur', 'directeur_travaux', 'qhse'],
+  creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
+  traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
+  gererComptes:       ['dg', 'developpeur', 'concepteur'],
+  gererEntreprise:    ['developpeur'],
+  maintenance:        ['developpeur', 'concepteur'],
+  gererPlateforme:    ['concepteur'],
+};
+
+/** Montant maximum (FCFA) qu'un rôle valide seul pour une demande d'achat (null = sans limite) */
+export const SEUILS_VALIDATION: Record<string, number | null> = {
+  conducteur: 500_000, directeur_travaux: 2_000_000, directeur_technique: 5_000_000, daf: null, dg: null,
+};
+
+export const LIBELLES_ROLES: Record<string, string> = {
+  dg: 'Directeur général', daf: 'Directeur administratif et financier', comptable: 'Comptable',
+  secretaire: 'Secrétaire de direction', directeur_technique: 'Directeur technique', directeur_travaux: 'Directeur des travaux',
+  conducteur: 'Conducteur de travaux', chef_chantier: 'Chef de chantier', qhse: 'Responsable QHSE',
+  responsable_achats: 'Responsable des achats', magasinier: 'Magasinier', responsable_materiel: 'Responsable du matériel',
+  equipe: 'Équipe de chantier', developpeur: 'Maintenance', concepteur: 'Concepteur de l\'application',
+};
+
+const ACTIONS: Record<string, string> = {
+  voirTableauBord: 'voir le tableau de bord', voirTousChantiers: 'voir tous les chantiers de l\'entreprise',
+  voirMarges: 'voir les marges et le montant des marchés', voirBudget: 'voir les budgets et les dépenses',
+  voirHistorique: 'voir l\'historique (qui a fait quoi)', exporter: 'exporter les données',
+  creerChantier: 'créer un chantier', gererEquipes: 'affecter les équipes aux chantiers',
+  modifierBudget: 'modifier le budget d\'un chantier', supprimerBudget: 'supprimer une ligne de budget',
+  modifierAvancement: 'modifier l\'avancement d\'un chantier', saisirDepense: 'saisir une dépense',
+  voirAchatsStocks: 'voir les achats et le stock', creerDemandeAchat: 'créer une demande d\'achat',
+  validerAchat: 'valider une demande d\'achat', passerCommande: 'passer une commande (bon de commande)',
+  receptionner: 'réceptionner une livraison', mouvementStock: 'saisir des entrées / sorties de stock',
+  gererArticles: 'gérer la liste des articles', rapportJournalier: 'rédiger le rapport journalier',
+  creerSignalement: 'faire un signalement', traiterSignalement: 'traiter un signalement',
+  gererComptes: 'gérer les comptes utilisateurs', gererEntreprise: 'modifier le profil de l\'entreprise',
+  maintenance: 'utiliser la console de maintenance', gererPlateforme: 'gérer les entreprises clientes',
+};
+
+export const peut = (role: string, action: string) => (DROITS[action] || []).includes(role);
+
+const fcfa = (n: number) => `${n.toLocaleString('fr-FR').replace(/ | /g, ' ')} FCFA`;
+
+/** Fiche du rôle donnée à l'IA : ce que la personne peut faire, ne peut pas faire, et qui le peut */
+export function ficheRole(role: string, nbChantiersAffectes: number): string {
+  const oui = Object.keys(ACTIONS).filter((a) => peut(role, a)).map((a) => ACTIONS[a]);
+  const non = Object.keys(ACTIONS).filter((a) => !peut(role, a)
+    && !['gererEntreprise', 'maintenance', 'gererPlateforme'].includes(a)) // actions techniques : inutile d'en parler
+    .map((a) => `${ACTIONS[a]} (rôles autorisés : ${DROITS[a].filter((r) => !['developpeur', 'concepteur'].includes(r)).map((r) => LIBELLES_ROLES[r]).join(', ') || 'aucun'})`);
+  const seuil = role in SEUILS_VALIDATION
+    ? (SEUILS_VALIDATION[role] === null ? 'Valide les demandes d\'achat sans limite de montant.'
+      : `Valide seul les demandes d'achat jusqu'à ${fcfa(SEUILS_VALIDATION[role] as number)} ; au-dessus, la demande remonte au niveau supérieur.`)
+    : 'Ne valide pas les demandes d\'achat.';
+  const perimetre = peut(role, 'voirTousChantiers') ? 'Voit tous les chantiers de l\'entreprise.'
+    : `Voit seulement les chantiers où il / elle est affecté(e) (${nbChantiersAffectes}).`;
+  return [
+    `Rôle : ${LIBELLES_ROLES[role] || role}. ${perimetre} ${seuil}`,
+    `Cette personne PEUT : ${oui.join(' ; ') || 'consulter seulement'}.`,
+    `Cette personne NE PEUT PAS : ${non.join(' ; ')}.`,
+  ].join('\n');
+}
+
+/** Ton à adopter selon le poste */
+export function ton(role: string): string {
+  if (['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'].includes(role)) {
+    return 'Ton : synthèse de direction (enjeux financiers, risques, décisions à prendre), chiffres clés d\'abord.';
+  }
+  if (['developpeur', 'concepteur'].includes(role)) return 'Ton : technique et précis (compte de maintenance de l\'application).';
+  return 'Ton : très simple et concret, phrases courtes, actions du terrain (ce qu\'il faut faire aujourd\'hui sur le chantier).';
+}

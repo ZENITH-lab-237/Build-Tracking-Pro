@@ -3,6 +3,8 @@
  *
  * - Lu avec la session de la PERSONNE (règles RLS du serveur) : l'assistant ne reçoit que ce qu'elle a
  *   déjà le droit de voir (ses chantiers ; marges seulement pour DG / DAF / comptable).
+ * - En plus, seules les rubriques que le RÔLE voit à l'écran sont gardées (v0.14) : budget et dépenses,
+ *   marges, achats et stock (paramètre « voit », calculé avec droits.ts).
  * - Les CALCULS sont faits ici (sommes, pourcentages, stocks) : l'IA ne fait qu'expliquer des chiffres
  *   déjà justes. Aucun nom de personne, téléphone ou identifiant de compte n'est transmis.
  */
@@ -12,7 +14,9 @@ const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Num
 const txt = (v: unknown, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 
-export function resumer(docs: Doc[], aujourdHui = new Date()) {
+export type Visibilite = { budget: boolean; marges: boolean; achatsStocks: boolean };
+
+export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: true, achatsStocks: true }, aujourdHui = new Date()) {
   const par = (c: string) => docs.filter((d) => d.collection === c).map((d) => d.donnees);
   const chantiers = par('chantiers');
   const lignes = par('lignesBudget');
@@ -75,14 +79,14 @@ export function resumer(docs: Doc[], aujourdHui = new Date()) {
       chantier: txt(c.nom, 80), ville: txt(c.ville, 40), statut: txt(c.statut, 20),
       debut: txt(c.dateDebut, 10), fin_prevue: txt(c.dateFinPrevue, 10),
       avancement_pct: avancement,
-      budget_prevu: budget, depense_a_ce_jour: depense, budget_consomme_pct: consomme,
-      // Écart positif : le chantier dépense plus vite qu'il n'avance
-      ecart_depense_moins_avancement_points: consomme === null ? null : Math.round((consomme - avancement) * 10) / 10,
-      lignes_budget_tendues: lignesTendues,
-      ...(marge ? { montant_marche: n(marge.montantMarche), marge_prevue_pct: n(marge.margePrevuePct) } : {}),
-      achats_par_statut: parStatut,
-      achats_en_attente: enAttente,
-      stock_sous_seuil: alertesStock,
+      ...(voit.budget ? {
+        budget_prevu: budget, depense_a_ce_jour: depense, budget_consomme_pct: consomme,
+        // Écart positif : le chantier dépense plus vite qu'il n'avance
+        ecart_depense_moins_avancement_points: consomme === null ? null : Math.round((consomme - avancement) * 10) / 10,
+        lignes_budget_tendues: lignesTendues,
+      } : {}),
+      ...(voit.marges && marge ? { montant_marche: n(marge.montantMarche), marge_prevue_pct: n(marge.margePrevuePct) } : {}),
+      ...(voit.achatsStocks ? { achats_par_statut: parStatut, achats_en_attente: enAttente, stock_sous_seuil: alertesStock } : {}),
       rapports_7_derniers_jours: {
         nombre: rapports7j.length,
         effectif_moyen: rapports7j.length ? Math.round(rapports7j.reduce((s, r) => s + n(r.effectif), 0) / rapports7j.length) : null,
@@ -97,11 +101,15 @@ export function resumer(docs: Doc[], aujourdHui = new Date()) {
   return {
     date_du_jour: aujourdHui.toISOString().slice(0, 10),
     nombre_chantiers_visibles: resume.length,
-    totaux_chantiers_en_cours: {
-      budget_prevu: enCours.reduce((s, c) => s + c.budget_prevu, 0),
-      depense_a_ce_jour: enCours.reduce((s, c) => s + c.depense_a_ce_jour, 0),
-      chantiers_qui_depensent_plus_vite_qu_ils_n_avancent: enCours.filter((c) => (c.ecart_depense_moins_avancement_points ?? 0) > 10).map((c) => c.chantier),
-    },
+    rubriques_non_visibles_pour_ce_role: [!voit.budget && 'budget et dépenses', !voit.marges && 'marges et montant des marchés',
+      !voit.achatsStocks && 'achats et stock'].filter(Boolean),
+    ...(voit.budget ? {
+      totaux_chantiers_en_cours: {
+        budget_prevu: enCours.reduce((s, c) => s + (c.budget_prevu || 0), 0),
+        depense_a_ce_jour: enCours.reduce((s, c) => s + (c.depense_a_ce_jour || 0), 0),
+        chantiers_qui_depensent_plus_vite_qu_ils_n_avancent: enCours.filter((c) => (c.ecart_depense_moins_avancement_points ?? 0) > 10).map((c) => c.chantier),
+      },
+    } : {}),
     chantiers: resume,
   };
 }

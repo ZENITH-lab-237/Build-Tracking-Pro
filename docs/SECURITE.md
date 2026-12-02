@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.13)
+# Sécurité de Build Tracking Pro (état de la version 0.14)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -36,6 +36,10 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
   données sont lues avec la session de la personne (mêmes règles RLS : rien de plus que ce qu'elle voit),
   résumées en chiffres (sans noms ni téléphones) ; l'IA n'a aucun outil (elle ne modifie rien) ; budget
   quotidien gratuit (Cloudflare refuse au-delà, sans facturer) + quota par personne.
+  v0.14 : l'assistant suit la politique du compte et de l'entreprise : identité lue avec la session de la
+  personne (refus si compte / entreprise désactivé ou double authentification non faite), fiche des droits
+  du rôle donnée à l'IA (copie vérifiée par test de js/auth.js), résumé limité aux rubriques visibles par
+  le rôle, options de la boule selon le rôle, conversation effacée au changement de compte.
 
 ## 3. Traçabilité
 

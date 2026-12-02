@@ -8,7 +8,7 @@ Deux projets séparés (audit A5 : ne jamais mélanger essais et vraies données
 | `build-tracking-pro-test` (**démonstration**) | `jpuzsctvpphqaghncjvc` | Entreprise fictive DEMO (20 comptes du PDF de démonstration) |
 
 L'application choisit le serveur selon le code entreprise (`js/serveur.js`, `projetPour`). Le projet de
-démonstration a les mêmes migrations (0001 à 0010) ; sa fonction `gerer-comptes` n'a pas les actions des
+démonstration a les mêmes migrations (0001 à 0011) ; sa fonction `gerer-comptes` n'a pas les actions des
 concepteurs (pas d'espace concepteurs en démonstration).
 
 ## Assistant IA (versions 0.13 / 0.13.1) — À CONFIGURER
@@ -31,6 +31,8 @@ prépayés, recharge automatique désactivée) : la fonction passe alors sur Cla
 Suivi : table `ia_usage` (jetons, neurones, coût, jamais le texte des questions) :
 `select date_trunc('day', cree_le) jour, count(*), sum(neurones), sum(cout_usd) from public.ia_usage group by 1 order by 1 desc;`
 Le guide donné à l'assistant est `functions/assistant-ia/guide.ts` : le mettre à jour quand un écran change.
+Les droits par rôle de l'assistant sont dans `functions/assistant-ia/droits.ts` : COPIE de `js/auth.js`, à changer
+en même temps (le test `local-assistant-droits` le vérifie), puis redéployer la fonction.
 Le serveur de démonstration n'a aucune clé : l'assistant y répond « pas encore configuré ».
 
 ## Cloudflare autour de Supabase (version 0.10) — À CONFIGURER

@@ -95,21 +95,31 @@ function dessinerBoule(ctx, taille, grains, t) {
  * 2. Options autour de la boule et fenêtre de discussion
  * ============================================================================================ */
 
+// Options adaptées au compte (v0.14) : chacune n'apparaît que si le rôle a accès à ce qu'elle explique
+// (mêmes droits que les écrans : auth.peut). Le serveur applique de toute façon les mêmes règles.
+const technique = (u) => ['developpeur', 'concepteur'].includes(u.role);
+const direction = (u) => auth.peut('voirTableauBord', u);
 const OPTIONS = [
-  { id: 'ecran', icone: 'info', texte: 'Expliquer cet écran', mode: 'donnees',
-    question: (ecran) => `Explique-moi simplement ce que montre l'écran « ${ecran || 'accueil'} » et ce qui mérite mon attention aujourd'hui.` },
-  { id: 'resume', icone: 'chantier', texte: 'Résumé de mes chantiers', mode: 'donnees',
-    question: () => 'Fais-moi un résumé de la situation de mes chantiers : les points d\'attention et les priorités de la semaine.' },
-  { id: 'achats', icone: 'achats', texte: 'Achats et stock', mode: 'donnees',
-    question: () => 'Quelles demandes d\'achat sont en attente, et quels articles sont sous leur seuil d\'alerte ?' },
-  { id: 'aide', icone: 'aide', texte: 'Aide : comment faire ?', mode: 'support', question: null },
-  { id: 'question', icone: 'message', texte: 'Poser une question', mode: 'donnees', question: null },
+  { id: 'ecran', icone: 'info', texte: () => 'Expliquer cet écran', mode: () => 'donnees', visible: (u) => !technique(u),
+    question: (u, ecran) => `Explique-moi simplement ce que montre l'écran « ${ecran || 'accueil'} » et ce qui mérite mon attention aujourd'hui.` },
+  { id: 'resume', icone: 'chantier', mode: () => 'donnees', visible: (u) => !technique(u),
+    texte: (u) => (auth.peut('voirTousChantiers', u) ? 'Résumé des chantiers' : 'Résumé de mes chantiers'),
+    question: (u) => (direction(u)
+      ? 'Fais-moi une synthèse de direction des chantiers : dérapages, risques et décisions à prendre cette semaine.'
+      : 'Résume la situation de mon chantier : ce que je dois surveiller et faire aujourd\'hui.') },
+  { id: 'achats', icone: 'achats', texte: () => 'Achats et stock', mode: () => 'donnees', visible: (u) => auth.peut('voirAchatsStocks', u),
+    question: (u) => (auth.peut('validerAchat', u)
+      ? 'Quelles demandes d\'achat attendent ma validation (selon mon seuil), et quels articles sont sous leur seuil d\'alerte ?'
+      : 'Où en sont les demandes d\'achat de mes chantiers, et quels articles sont sous leur seuil d\'alerte ?') },
+  { id: 'aide', icone: 'aide', texte: () => 'Aide : comment faire ?', mode: () => 'support', visible: () => true, question: null },
+  { id: 'question', icone: 'message', texte: () => 'Poser une question', mode: (u) => (technique(u) ? 'support' : 'donnees'), visible: () => true, question: null },
 ];
 
 let historique = [];       // { role: 'user' | 'assistant', texte } — en mémoire seulement
 let modeCourant = 'donnees';
 let enCours = false;
 let racine = null;
+let compteAffiche = null; // compte pour lequel les options sont dessinées
 
 const ecranCourant = () => location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[0] || 'accueil';
 
@@ -132,11 +142,7 @@ function construire() {
   racine.id = 'assistant-ia';
   racine.hidden = true;
   racine.innerHTML = `
-    <div class="assistant-options" id="assistant-options" role="menu" aria-label="Options de l'assistant" hidden>
-      ${OPTIONS.map((o, i) => `
-        <button type="button" class="assistant-option" role="menuitem" data-option="${o.id}" style="--i:${i};--decal:${Math.round(Math.sin((i / (OPTIONS.length - 1)) * Math.PI) * 34)}px">
-          ${icone(o.icone, 16)}<span>${esc(o.texte)}</span></button>`).join('')}
-    </div>
+    <div class="assistant-options" id="assistant-options" role="menu" aria-label="Options de l'assistant" hidden></div>
     <button type="button" class="assistant-boule" id="assistant-boule" aria-label="Assistant IA" aria-expanded="false" aria-controls="assistant-options">
       <canvas width="64" height="64" aria-hidden="true"></canvas>
     </button>
@@ -188,9 +194,10 @@ function construire() {
     const b = e.target.closest('[data-option]');
     if (!b) return;
     const o = OPTIONS.find((x) => x.id === b.dataset.option);
+    const u = auth.utilisateurCourant();
     basculerOptions(false);
-    ouvrirFenetre(o.mode);
-    if (o.question) envoyer(o.question(ecranCourant()), o.mode);
+    ouvrirFenetre(o.mode(u));
+    if (o.question) envoyer(o.question(u, ecranCourant()), o.mode(u));
     else racine.querySelector('textarea').focus();
   });
   racine.querySelector('#assistant-fermer').addEventListener('click', () => { fenetre.hidden = true; boule.focus(); });
@@ -225,8 +232,10 @@ function ouvrirFenetre(mode) {
 
 function dessinerFil(attente = false) {
   const fil = racine.querySelector('#assistant-fil');
-  fil.innerHTML = (historique.length ? '' : `<p class="assistant-accueil">Bonjour ! Posez votre question sur l'application ou sur vos chantiers.
-      Je n'ai accès qu'à ce que votre compte peut voir.</p>`)
+  const u = auth.utilisateurCourant();
+  fil.innerHTML = (historique.length ? '' : `<p class="assistant-accueil">Bonjour ${esc(u?.nom?.split(' ')[0] || '')} ! Posez votre question
+      sur l'application${u && !technique(u) ? ' ou sur vos chantiers' : ''}. Je réponds selon votre rôle
+      (<strong>${esc(auth.ROLES[u?.role]?.libelle || '')}</strong>) et je n'ai accès qu'à ce que votre compte peut voir.</p>`)
     + historique.map((m) => `<div class="assistant-bulle ${m.role === 'user' ? 'de-moi' : m.erreur ? 'erreur' : 'de-ia'}">
         ${m.role === 'user' ? esc(m.texte) : miseEnForme(m.texte)}</div>`).join('')
     + (attente ? '<div class="assistant-bulle de-ia attente"><span class="roue"></span> L\'assistant réfléchit…</div>' : '');
@@ -271,9 +280,25 @@ async function envoyer(question, mode) {
  * 3. Affichage selon la connexion
  * ============================================================================================ */
 
+/** Options du compte connecté, en arc au-dessus de la boule */
+function dessinerOptions(u) {
+  const liste = OPTIONS.filter((o) => o.visible(u));
+  racine.querySelector('#assistant-options').innerHTML = liste.map((o, i) => `
+    <button type="button" class="assistant-option" role="menuitem" data-option="${o.id}" style="--i:${i};--decal:${Math.round(Math.sin((i / Math.max(liste.length - 1, 1)) * Math.PI) * 34)}px">
+      ${icone(o.icone, 16)}<span>${esc(o.texte(u))}</span></button>`).join('');
+}
+
 /** Affiche la boule quand une personne est connectée (appelé à chaque changement d'écran) */
 export function majAssistant() {
   if (!racine) construire();
+  const u = auth.utilisateurCourant();
+  // Autre compte sur le même appareil : options de SON rôle, et conversation précédente oubliée
+  const cle = u ? `${u.id}:${u.role}` : null; // le rôle peut aussi changer (décision du DG)
+  if (cle !== compteAffiche) {
+    compteAffiche = cle;
+    historique = [];
+    if (u) dessinerOptions(u);
+  }
   // Pas dans la messagerie : la boule cacherait le bouton « Envoyer » (et l'assistant n'y sert pas)
   const visible = Boolean(auth.utilisateurCourant()) && !auth.doubleAuthRequise() && !auth.utilisateurCourant()?.doitChangerMdp
     && !/^#\/messagerie/.test(location.hash);
