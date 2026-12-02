@@ -6,7 +6,8 @@
  * sa propre vitesse, sans jamais se mélanger aux autres. Un toucher fait apparaître ses options autour
  * d'elle ; une fenêtre de discussion s'ouvre ensuite.
  *
- * Les réponses viennent de la fonction serveur « assistant-ia » (Claude, budget mensuel fixe) :
+ * Les réponses viennent de la fonction serveur « assistant-ia » (IA gratuite Cloudflare Workers AI,
+ * ou Claude si un budget est configuré) :
  *   - « donnees » : l'assistant reçoit un résumé chiffré de ce que la personne a le droit de voir ;
  *   - « support » : questions sur l'utilisation de l'application (moins cher).
  * La conversation reste en mémoire sur l'appareil (jamais enregistrée) et s'efface à la déconnexion.
@@ -150,7 +151,7 @@ function construire() {
         <textarea name="question" rows="1" maxlength="1000" placeholder="Votre question…" aria-label="Votre question"></textarea>
         <button type="submit" class="btn btn-primaire" aria-label="Envoyer">${icone('envoyer', 18)}</button>
       </form>
-      <p class="assistant-note" id="assistant-note">Réponses de l'IA (Claude) : à vérifier. L'assistant ne modifie jamais rien.</p>
+      <p class="assistant-note" id="assistant-note">Réponses de l'IA : à vérifier. L'assistant ne modifie jamais rien.</p>
     </section>`;
   document.body.appendChild(racine);
 
@@ -255,7 +256,7 @@ async function envoyer(question, mode) {
     } else {
       historique.push({ role: 'assistant', texte: data.texte || '(réponse vide)' });
       if (typeof data.reste_aujourdhui === 'number') {
-        racine.querySelector('#assistant-note').textContent = `Réponses de l'IA (Claude) : à vérifier. ${data.reste_aujourdhui} question(s) restante(s) aujourd'hui.`;
+        racine.querySelector('#assistant-note').textContent = `Réponses de l'IA : à vérifier. ${data.reste_aujourdhui} question(s) restante(s) aujourd'hui.`;
       }
     }
   } catch {

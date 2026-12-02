@@ -31,10 +31,11 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
   mot de passe redemandé au moins tous les 7 jours et après « Se déconnecter », 5 erreurs de PIN = PIN effacé.
   PIN rangé sous forme d'empreinte PBKDF2 sur l'appareil (jamais envoyé). Interdit aux comptes concepteurs.
 
-- Assistant IA (v0.13, Claude d'Anthropic) : appelé par une fonction serveur qui détient seule la clé ; les
+- Assistant IA (v0.13.1, gratuit : Cloudflare Workers AI / Mistral ; Claude possible plus tard) : appelé par une
+  fonction serveur qui détient seule la clé ; les
   données sont lues avec la session de la personne (mêmes règles RLS : rien de plus que ce qu'elle voit),
   résumées en chiffres (sans noms ni téléphones) ; l'IA n'a aucun outil (elle ne modifie rien) ; budget
-  mensuel fixe + quota par personne ; crédits prépayés sans recharge automatique.
+  quotidien gratuit (Cloudflare refuse au-delà, sans facturer) + quota par personne.
 
 ## 3. Traçabilité
 

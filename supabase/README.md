@@ -8,22 +8,30 @@ Deux projets séparés (audit A5 : ne jamais mélanger essais et vraies données
 | `build-tracking-pro-test` (**démonstration**) | `jpuzsctvpphqaghncjvc` | Entreprise fictive DEMO (20 comptes du PDF de démonstration) |
 
 L'application choisit le serveur selon le code entreprise (`js/serveur.js`, `projetPour`). Le projet de
-démonstration a les mêmes migrations (0001 à 0009) ; sa fonction `gerer-comptes` n'a pas les actions des
+démonstration a les mêmes migrations (0001 à 0010) ; sa fonction `gerer-comptes` n'a pas les actions des
 concepteurs (pas d'espace concepteurs en démonstration).
 
-## Assistant IA (version 0.13) — À CONFIGURER
+## Assistant IA (versions 0.13 / 0.13.1) — À CONFIGURER
 
-Fonction `assistant-ia` (Claude Opus 5.5, Anthropic), budget **fixe** :
-1. Créer un compte sur console.anthropic.com, acheter des **crédits prépayés** (ex. 20 $) et laisser la
-   **recharge automatique DÉSACTIVÉE** : on ne peut jamais dépenser plus que les crédits achetés.
-2. Créer une clé API (nom : `build-tracking-pro`), puis dans Supabase (production) → Edge Functions → Secrets :
-   `ANTHROPIC_API_KEY` = cette clé. (Facultatif : `IA_BUDGET_MENSUEL_USD`, 20 par défaut ;
-   `IA_QUESTIONS_PAR_JOUR`, 20 par personne par défaut.) Le serveur de démonstration n'a pas de clé :
-   l'assistant y répond « pas encore configuré ».
-3. Suivi de la dépense : table `ia_usage` (jetons et coût, jamais le texte des questions) :
-   `select date_trunc('month', cree_le) mois, entreprise_code, count(*), sum(cout_usd) from public.ia_usage group by 1, 2;`
-Le guide d'utilisation donné à l'assistant est `functions/assistant-ia/guide.ts` : le mettre à jour quand
-un écran change.
+Fonction `assistant-ia`. Deux fournisseurs, choisis selon les secrets présents :
+
+**Gratuit (choisi) : Cloudflare Workers AI, modèle Mistral Small 3.1.** Offre gratuite de Cloudflare :
+10 000 « neurones » par jour (environ 50 à 60 questions pour tout le service), remis à zéro à 1 h (heure de
+Douala). Sur l'offre gratuite, Cloudflare refuse au-delà du quota au lieu de facturer : coût nul.
+1. Cloudflare → My Profile → API Tokens → Create Token → modèle **« Workers AI »** (ou jeton personnalisé :
+   Account → Workers AI → **Read**), limité au compte de Build Tracking Pro. Copier le jeton.
+2. Supabase (production) → Edge Functions → Secrets :
+   `CLOUDFLARE_AI_TOKEN` = ce jeton, `CLOUDFLARE_ACCOUNT_ID` = `adf0c38bbc7fa0fcde10092b5151c7b7`.
+   (Facultatif : `IA_NEURONES_PAR_JOUR`, 9 500 par défaut ; `IA_QUESTIONS_PAR_JOUR`, 20 par personne.)
+
+**Payant (plus tard, si un budget existe) : Claude (Anthropic).** Ajouter `ANTHROPIC_API_KEY` (crédits
+prépayés, recharge automatique désactivée) : la fonction passe alors sur Claude, avec un plafond mensuel
+`IA_BUDGET_MENSUEL_USD` (20 $ par défaut).
+
+Suivi : table `ia_usage` (jetons, neurones, coût, jamais le texte des questions) :
+`select date_trunc('day', cree_le) jour, count(*), sum(neurones), sum(cout_usd) from public.ia_usage group by 1 order by 1 desc;`
+Le guide donné à l'assistant est `functions/assistant-ia/guide.ts` : le mettre à jour quand un écran change.
+Le serveur de démonstration n'a aucune clé : l'assistant y répond « pas encore configuré ».
 
 ## Cloudflare autour de Supabase (version 0.10) — À CONFIGURER
 
@@ -152,7 +160,7 @@ Requête utile : `select cree_le, statut, diagnostic from appels order by cree_l
 - `migrations/0007_modules_metier_serveur.sql` : modules métier sur le serveur, alerte « nouvel appareil » (0.9).
 - `functions/serveurs-appel/index.ts` : serveurs STUN/TURN pour les appels (clés du relais en secrets).
 - `functions/code-entreprise/index.ts` : écran « code entreprise » avec anti-robot Turnstile (v0.10).
-- `functions/assistant-ia/` : assistant IA (Claude), budget mensuel fixe, données lues avec les droits de la personne (v0.13).
+- `functions/assistant-ia/` : assistant IA (gratuit : Cloudflare Workers AI ; ou Claude), données lues avec les droits de la personne (v0.13).
 - `functions/gerer-comptes/index.ts` : la fonction serveur de gestion des comptes.
 
 Les comptes de démonstration (entreprise `DEMO`) ont été créés avec les mots de passe du PDF privé

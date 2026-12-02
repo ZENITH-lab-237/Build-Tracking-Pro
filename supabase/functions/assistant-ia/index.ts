@@ -1,17 +1,23 @@
 /**
- * Fonction serveur "assistant-ia" (Supabase Edge Function, Deno) — version 0.13.
+ * Fonction serveur "assistant-ia" (Supabase Edge Function, Deno) — versions 0.13 à 0.13.1.
  *
- * Assistant IA de Build Tracking Pro, avec Claude (Anthropic) :
+ * Deux fournisseurs d'IA possibles (choisis selon les secrets présents) :
+ *   1. GRATUIT (par défaut) : Cloudflare Workers AI, modèle Mistral Small 3.1, sur l'offre gratuite
+ *      (10 000 « neurones » par jour, soit environ 50 questions). Sur l'offre gratuite, Cloudflare REFUSE
+ *      au-delà du quota au lieu de facturer : coût nul garanti. Secrets : CLOUDFLARE_ACCOUNT_ID et
+ *      CLOUDFLARE_AI_TOKEN (jeton « Workers AI : Lecture » seulement).
+ *   2. PAYANT (plus tard, si un budget existe) : Claude (Anthropic), si ANTHROPIC_API_KEY est présent.
+ *
+ * Assistant IA de Build Tracking Pro :
  *   - mode "support" : questions sur l'utilisation de l'application (guide.ts) ;
  *   - mode "donnees" : explication des chiffres de l'entreprise (donnees.ts calcule, l'IA explique).
  *
- * BUDGET FIXE : au plus IA_BUDGET_MENSUEL_USD dollars par mois (20 par défaut) pour TOUTES les entreprises,
- * et IA_QUESTIONS_PAR_JOUR questions par personne et par jour (20 par défaut). Chaque appel est compté dans
- * la table « ia_usage » (jetons et coût, JAMAIS le texte des questions). Le budget atteint, l'assistant
- * répond « budget du mois atteint » : aucune dépense de plus. En complément, le compte Anthropic est en
- * crédits PRÉPAYÉS sans recharge automatique (voir supabase/README.md).
+ * Limites (vérifiées AVANT chaque appel) : IA_QUESTIONS_PAR_JOUR questions par personne et par jour (20) ;
+ * en gratuit, IA_NEURONES_PAR_JOUR neurones par jour pour tout le service (9 500) ; avec Claude,
+ * IA_BUDGET_MENSUEL_USD dollars par mois (20). Chaque appel est compté dans « ia_usage » (jetons, neurones,
+ * coût, JAMAIS le texte des questions).
  *
- * Secret obligatoire : ANTHROPIC_API_KEY (console Anthropic). Jamais dans l'application.
+ * Les clés (Cloudflare ou Anthropic) sont des secrets du serveur, jamais dans l'application.
  * Sécurité :
  *   - réservé aux personnes connectées (verify_jwt) dont le compte est actif ;
  *   - les données sont lues avec LA SESSION DE LA PERSONNE (règles RLS) : rien de plus que ce qu'elle voit ;
@@ -30,6 +36,11 @@ const MODELE = 'claude-opus-5-5';
 const PRIX = { entree: 4, sortie: 20, cacheLu: 0.2, cacheEcrit: 5 };
 const BUDGET_MENSUEL = Number(Deno.env.get('IA_BUDGET_MENSUEL_USD') || 20);
 const QUESTIONS_PAR_JOUR = Number(Deno.env.get('IA_QUESTIONS_PAR_JOUR') || 20);
+// Workers AI (gratuit) : quota quotidien de Cloudflare (10 000 neurones, remis à zéro à minuit UTC).
+// On s'arrête un peu avant pour garder une marge.
+const MODELE_GRATUIT = '@cf/mistralai/mistral-small-3.1-24b-instruct';
+const NEURONES_PAR_JOUR = Number(Deno.env.get('IA_NEURONES_PAR_JOUR') || 9500);
+const NEURONES_PAR_APPEL = 400; // estimation haute d'un appel
 const MAX_JETONS = 3000;                 // réponse + réflexion du modèle
 const MARGE_APPEL = 0.12;                // coût maximal d'un appel (garde avant d'appeler)
 
@@ -84,7 +95,10 @@ Deno.serve(async (req) => {
   if (origine && !ORIGINES.includes(origine)) return erreur('Origine non autorisée', 403);
 
   const cle = Deno.env.get('ANTHROPIC_API_KEY');
-  if (!cle) return erreur('L\'assistant IA n\'est pas encore configuré sur ce serveur.', 503);
+  const compteCf = Deno.env.get('CLOUDFLARE_ACCOUNT_ID');
+  const jetonCf = Deno.env.get('CLOUDFLARE_AI_TOKEN');
+  const gratuit = !cle;
+  if (gratuit && !(compteCf && jetonCf)) return erreur('L\'assistant IA n\'est pas encore configuré sur ce serveur.', 503);
 
   // 1. Qui demande ?
   const jeton = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -121,8 +135,11 @@ Deno.serve(async (req) => {
   // 3. Budget et quota (AVANT tout appel payant)
   const { data: etat, error: eEtat } = await admin.rpc('ia_budget_etat', { p_user: user.id });
   if (eEtat) return erreur('Serveur indisponible, réessayez.', 500);
-  const { cout_mois = 0, questions_jour = 0 } = (etat?.[0] || {}) as { cout_mois?: number; questions_jour?: number };
-  if (Number(cout_mois) + MARGE_APPEL > BUDGET_MENSUEL) {
+  const { cout_mois = 0, questions_jour = 0, neurones_jour = 0 } = (etat?.[0] || {}) as { cout_mois?: number; questions_jour?: number; neurones_jour?: number };
+  if (gratuit && Number(neurones_jour) + NEURONES_PAR_APPEL > NEURONES_PAR_JOUR) {
+    return erreur('Le quota gratuit de l\'assistant est épuisé pour aujourd\'hui. Il revient demain matin (1 h, heure de Douala).', 429);
+  }
+  if (!gratuit && Number(cout_mois) + MARGE_APPEL > BUDGET_MENSUEL) {
     return erreur('Le budget mensuel de l\'assistant IA est atteint. Il sera de nouveau disponible le 1er du mois prochain.', 429);
   }
   if (Number(questions_jour) >= QUESTIONS_PAR_JOUR) {
@@ -143,7 +160,51 @@ Deno.serve(async (req) => {
     contexte += `\n\nDonnées de l'entreprise visibles par cette personne (JSON calculé par l'application) :\n${JSON.stringify(resumer(docs || []))}`;
   }
 
-  // 5. Appel à Claude
+  // 5a. Appel GRATUIT : Cloudflare Workers AI (Mistral Small 3.1)
+  if (gratuit) {
+    const messages = [{ role: 'system', content: SYSTEME },
+      ...historique.map((m) => ({ role: m.role, content: String(m.content) })),
+      { role: 'user', content: `${contexte}\n\nQuestion : ${question}` }];
+    let corpsCf: Record<string, unknown> = {};
+    let statut = 0;
+    try {
+      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${compteCf}/ai/run/${MODELE_GRATUIT}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${jetonCf}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, max_tokens: 700, temperature: 0.3 }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      statut = r.status;
+      corpsCf = await r.json().catch(() => ({}));
+    } catch {
+      return erreur('Assistant injoignable. Réessayez plus tard.', 503);
+    }
+    // deno-lint-ignore no-explicit-any
+    const res = (corpsCf as any)?.result;
+    if (statut !== 200 || !res) {
+      const detail = JSON.stringify((corpsCf as { errors?: unknown }).errors || '');
+      if (statut === 429 || /allocation|neurons|quota|limit/i.test(detail)) {
+        return erreur('Le quota gratuit de l\'assistant est épuisé pour aujourd\'hui. Il revient demain matin.', 429);
+      }
+      if (statut === 401 || statut === 403) return erreur('Clé de l\'assistant IA invalide : prévenir les concepteurs.', 503);
+      return erreur('Assistant indisponible pour le moment. Réessayez plus tard.', 503);
+    }
+    const choix = res.choices?.[0];
+    const texteCf = String(choix?.message?.content ?? res.response ?? '').trim();
+    const usage = res.usage || {};
+    await admin.from('ia_usage').insert({
+      entreprise_code: moi.entreprise_code, user_id: user.id, mode, modele: MODELE_GRATUIT,
+      entree: usage.prompt_tokens || 0, sortie: usage.completion_tokens || 0,
+      neurones: Math.round(Number(usage.neurons) || NEURONES_PAR_APPEL), cout_usd: 0, fin: choix?.finish_reason || null,
+    });
+    return reponse({
+      texte: (texteCf || '(réponse vide)') + (choix?.finish_reason === 'length' ? '\n\n(Réponse coupée : posez une question plus précise.)' : ''),
+      modele: MODELE_GRATUIT,
+      reste_aujourdhui: Math.max(0, QUESTIONS_PAR_JOUR - Number(questions_jour) - 1),
+    });
+  }
+
+  // 5b. Appel PAYANT : Claude (Anthropic), seulement si ANTHROPIC_API_KEY est configuré
   const anthropic = new Anthropic({ apiKey: cle, maxRetries: 1, timeout: 60_000 });
   let message: Anthropic.Beta.BetaMessage;
   try {
