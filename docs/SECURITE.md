@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.12)
+# Sécurité de Build Tracking Pro (état de la version 0.13)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -30,6 +30,11 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
   DÉVERROUILLAGE sur l'appareil après une connexion par mot de passe : verrouillage après 30 min d'inactivité,
   mot de passe redemandé au moins tous les 7 jours et après « Se déconnecter », 5 erreurs de PIN = PIN effacé.
   PIN rangé sous forme d'empreinte PBKDF2 sur l'appareil (jamais envoyé). Interdit aux comptes concepteurs.
+
+- Assistant IA (v0.13, Claude d'Anthropic) : appelé par une fonction serveur qui détient seule la clé ; les
+  données sont lues avec la session de la personne (mêmes règles RLS : rien de plus que ce qu'elle voit),
+  résumées en chiffres (sans noms ni téléphones) ; l'IA n'a aucun outil (elle ne modifie rien) ; budget
+  mensuel fixe + quota par personne ; crédits prépayés sans recharge automatique.
 
 ## 3. Traçabilité
 

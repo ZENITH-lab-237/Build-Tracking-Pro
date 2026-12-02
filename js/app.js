@@ -21,6 +21,7 @@ import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
 import { VERSION_APP } from './version.js';
 import { verifierAuDemarrage, surveillerAbsence } from './antirobot.js';
+import { majAssistant } from './assistant.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
@@ -226,6 +227,7 @@ async function router() {
   const u = auth.utilisateurCourant();
   const entete = document.getElementById('entete');
   document.body.classList.toggle('connecte', Boolean(u));
+  majAssistant(); // boule de l'assistant IA : visible seulement pour une personne connectée (v0.13)
 
   // Aucune entreprise choisie : on demande d'abord le code entreprise
   if (!plateforme.codeCourant()) {

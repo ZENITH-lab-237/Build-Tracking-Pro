@@ -56,6 +56,9 @@ const verif = (cond, msg) => { if (cond) { ok++; console.log('ok   ', msg); } el
 
   /* ---------- 1. Code PIN ---------- */
   await connecter('dg');
+  verif(await page.locator('#assistant-boule').isVisible(), 'assistant IA : boule visible une fois connecté');
+  await page.click('#assistant-boule'); verif(await page.locator('.assistant-option').count() === 5, 'assistant IA : 5 options autour de la boule');
+  await page.keyboard.press('Escape');
   await choisir('pin');
   await page.fill('dialog[open] input[name=mdp]', 'mauvais'); await page.fill('dialog[open] input[name=pin]', '2580'); await page.fill('dialog[open] input[name=pin2]', '2580');
   await page.click('dialog[open] button[type=submit]');
@@ -74,6 +77,7 @@ const verif = (cond, msg) => { if (cond) { ok++; console.log('ok   ', msg); } el
   await page.click('#btn-verrouiller');
   await page.waitForSelector('#form-deverrouillage');
   verif((await txt()).includes('Bonjour'), 'verrouillage : écran « Application verrouillée »');
+  verif(!await page.locator('#assistant-boule').isVisible(), 'assistant IA : boule cachée quand l\'application est verrouillée');
   await page.screenshot({ path: 'deverrouillage-pin.png' });
   await page.fill('#form-deverrouillage input[name=valeur]', '1111'); await page.click('#btn-deverrouiller');
   await page.waitForSelector('#erreur-deverrouillage:not([hidden])', { timeout: 20000 });
