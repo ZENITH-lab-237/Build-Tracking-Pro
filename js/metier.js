@@ -7,7 +7,7 @@
  */
 
 import * as store from './store.js';
-import { pourcent, aujourdhui, decalerJours, nombre } from './utils.js';
+import { pourcent, aujourdhui, decalerJours, nombre, dateFr } from './utils.js';
 
 /** Seuils d'alerte (hypothèses à valider avec SCCP) */
 export const SEUIL_ALERTE_BUDGET = 80;        // % consommé à partir duquel on prévient
@@ -175,6 +175,16 @@ export async function calculerAlertes(chantiers) {
       alertes.push({ niveau: 'critique', icone: 'bouclier', texte: `${chantier.nom} : accident déclaré cette semaine`, lien: `#/rapports?chantier=${chantier.id}` });
     } else if (problemesSecurite.length) {
       alertes.push({ niveau: 'attention', icone: 'bouclier', texte: `${chantier.nom} : équipements de protection non portés (${problemesSecurite.length} rapport(s))`, lien: `#/rapports?chantier=${chantier.id}` });
+    }
+  }
+
+  // 8. Étapes de construction en retard (v0.16) : date de fin prévue passée, étape non terminée
+  const etapes = await store.lister('etapes');
+  for (const chantier of chantiers.filter((c) => c.statut !== 'termine')) {
+    for (const e of etapes.filter((x) => x.chantierId === chantier.id && x.dateFinPrevue && x.dateFinPrevue < aujourdhui() && Number(x.avancement) < 100)) {
+      alertes.push({ niveau: 'attention', icone: 'calendrier', type: 'etape_retard',
+        texte: `${chantier.nom} : étape « ${e.nom} » en retard (fin prévue le ${dateFr(e.dateFinPrevue)}, ${Number(e.avancement) || 0} %)`,
+        lien: `#/chantier/${chantier.id}?onglet=etapes` });
     }
   }
 
