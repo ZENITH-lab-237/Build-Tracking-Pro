@@ -20,10 +20,13 @@ import { demarrerDiagnostic } from './diagnostic.js';
 import { icone } from './icones.js';
 import { esc, toast, initiales } from './utils.js';
 import { VERSION_APP } from './version.js';
+import { verifierAuDemarrage, surveillerAbsence } from './antirobot.js';
+import { majAssistant } from './assistant.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
 import * as vueConnexion from './views/connexion.js';
+import * as vueDeverrouillage from './views/deverrouillage.js';
 import * as vueMotDePasse from './views/mot-de-passe.js';
 import * as vueDoubleAuth from './views/double-auth.js';
 import * as vueAccueil from './views/accueil.js';
@@ -44,6 +47,9 @@ import * as vueEntreprise from './views/entreprise.js';
 import * as vueMaintenance from './views/maintenance.js';
 import * as vuePlateforme from './views/plateforme.js';
 import * as vueParametres from './views/parametres.js';
+import * as vueDocuments from './views/documents.js';
+import * as vueVentes from './views/ventes.js';
+import * as vueVente from './views/vente.js';
 
 /**
  * Table des routes.
@@ -69,6 +75,9 @@ const ROUTES = [
   { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
   { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
   { motif: 'plateforme', vue: vuePlateforme, titre: 'Espace concepteurs', droit: 'gererPlateforme' },
+  { motif: 'ventes', vue: vueVentes, titre: 'Ventes', droit: ['voirVentes', 'voirStockProduits'] },
+  { motif: 'vente/:id', vue: vueVente, titre: 'Vente', droit: 'voirVentes' },
+  { motif: 'documents', vue: vueDocuments, titre: 'Documents', droit: 'voirDocuments' },
   { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
   { motif: 'parametres/double-auth', vue: vueDoubleAuth, titre: 'Double authentification' },
 ];
@@ -79,17 +88,21 @@ const ROUTES = [
  */
 /** Comptes "techniques" (maintenance, concepteurs) : ils ne travaillent pas sur les chantiers */
 const technique = (u) => ['developpeur', 'concepteur'].includes(u.role);
+/** Comptes des ventes (v0.18) : ils ne travaillent pas sur les chantiers */
+const horsChantier = (u) => technique(u) || ['commercial', 'responsable_production'].includes(u.role);
 
 const MENU = [
   { chemin: 'plateforme', icone: 'entreprise', texte: 'Entreprises clientes', court: 'Clients', visible: (u) => auth.peut('gererPlateforme', u) },
   { chemin: 'tableau-de-bord', icone: 'tableau', texte: 'Tableau de bord', court: 'Tableau', visible: (u) => auth.peut('voirTableauBord', u) },
-  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && !technique(u) },
-  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => !technique(u) && u.role !== 'equipe' },
+  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && !horsChantier(u) },
+  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => !horsChantier(u) && u.role !== 'equipe' },
   { chemin: 'achats', icone: 'achats', texte: 'Achats', court: 'Achats', visible: (u) => auth.peut('voirAchatsStocks', u) },
   { chemin: 'stocks', icone: 'stock', texte: 'Stock', court: 'Stock', visible: (u) => auth.peut('voirAchatsStocks', u) },
-  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !technique(u) },
+  { chemin: 'ventes', icone: 'depense', texte: 'Ventes', court: 'Ventes', visible: (u) => auth.peut('voirVentes', u) || auth.peut('voirStockProduits', u) },
+  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !horsChantier(u) },
   { chemin: 'messagerie', icone: 'message', texte: 'Messagerie', court: 'Messages', visible: () => true },
-  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !technique(u) },
+  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !horsChantier(u) },
+  { chemin: 'documents', icone: 'document', texte: 'Documents', court: 'Documents', visible: (u) => auth.peut('voirDocuments', u) },
   { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
   { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
   { chemin: 'entreprise', icone: 'entreprise', texte: 'Entreprise', court: 'Entreprise', visible: (u) => auth.peut('gererEntreprise', u) },
@@ -129,6 +142,7 @@ const GROUPE_MOBILE = {
 export function pageAccueil(u = auth.utilisateurCourant()) {
   if (auth.peut('gererPlateforme', u)) return '#/plateforme';
   if (auth.peut('maintenance', u)) return '#/maintenance';
+  if (['commercial', 'responsable_production'].includes(u?.role)) return '#/ventes';
   return auth.peut('voirTableauBord', u) ? '#/tableau-de-bord' : '#/accueil';
 }
 
@@ -153,7 +167,7 @@ function correspond(chemin, motif) {
 function entreeActive(chemin) {
   const racine = chemin.split('/')[0];
   // Les fiches détaillées allument l'entrée de leur liste
-  const alias = { chantier: 'chantiers', rapport: 'rapports' };
+  const alias = { chantier: 'chantiers', rapport: 'rapports', vente: 'ventes' };
   return alias[racine] || racine;
 }
 
@@ -224,6 +238,7 @@ async function router() {
   const u = auth.utilisateurCourant();
   const entete = document.getElementById('entete');
   document.body.classList.toggle('connecte', Boolean(u));
+  majAssistant(); // boule de l'assistant IA : visible seulement pour une personne connectée (v0.13)
 
   // Aucune entreprise choisie : on demande d'abord le code entreprise
   if (!plateforme.codeCourant()) {
@@ -234,6 +249,13 @@ async function router() {
       await ouvrirEntreprise(code);
       allerA('#/');
     });
+  }
+
+  // Session verrouillée (connexion rapide choisie) : PIN, empreinte ou code (v0.12)
+  if (!u && auth.compteVerrouille()) {
+    entete.hidden = true;
+    dessinerNavigation('');
+    return vueDeverrouillage.afficher(conteneur, {}, (userConnecte) => (userConnecte ? allerA(pageAccueil(userConnecte)) : router()));
   }
 
   // Pas connecté : écran de connexion obligatoire
@@ -272,7 +294,8 @@ async function router() {
     dessinerNavigation(chemin);
     document.getElementById('entete-titre').textContent = route.titre;
 
-    if (route.droit && !auth.peut(route.droit)) {
+    // droit : un nom, ou une liste (il suffit d'en avoir un)
+    if (route.droit && ![].concat(route.droit).some((d) => auth.peut(d))) {
       conteneur.innerHTML = etatVide('cadenas', 'Accès réservé', 'Cet écran n\'est pas accessible avec votre rôle.');
       return;
     }
@@ -371,9 +394,15 @@ async function demarrer() {
   if (code && await plateforme.trouverEntreprise(code)) await ouvrirEntreprise(code);
   else plateforme.oublierCode();
 
+  // Page « Vérification de sécurité » (Cloudflare) AVANT d'afficher l'application, si personne
+  // n'est connecté depuis plus de 30 minutes ; puis surveillance des déconnexions (v0.11)
+  // (une session verrouillée compte comme « connecté » : PIN / empreinte suffisent)
+  await verifierAuDemarrage(() => Boolean(auth.utilisateurCourant() || auth.compteVerrouille()));
+  surveillerAbsence();
+
   demarrerSynchronisation();
-  auth.surveillerInactivite(() => {
-    toast('Déconnecté après une période d\'inactivité', 'info');
+  auth.surveillerInactivite((verrouillee) => {
+    toast(verrouillee ? 'Application verrouillée après une période d\'inactivité' : 'Déconnecté après une période d\'inactivité', 'info');
     router();
   });
 

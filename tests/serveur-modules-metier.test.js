@@ -17,6 +17,7 @@ const verif = (c, m) => { if (c) { ok++; console.log('ok   ', m); } else { ko++;
   const erreurs = [];
   const telephone = async (nom) => {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await ctx.route(/challenges\.cloudflare\.com/, (r) => r.fulfill({ contentType: 'application/javascript', body: require('fs').readFileSync(require('path').join(__dirname, 'faux-turnstile.js')) })); // anti-robot factice
     await ctx.route('https://btp.test/**', (route) => {
       let p = new URL(route.request().url()).pathname; if (p === '/') p = '/index.html';
       const f = path.join(RACINE, p);

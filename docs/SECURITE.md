@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.10)
+# Sécurité de Build Tracking Pro (état de la version 0.19)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -25,6 +25,35 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
   motif, accordé par le DG de l'entreprise, limité dans le temps (1 à 72 h), retirable, journalisé.
 - Compte désactivé : plus de connexion, données effacées du téléphone à la reconnexion suivante.
 
+- Connexion rapide au choix (v0.12, « Mon compte ») : code PIN, empreinte / visage (clé d'accès WebAuthn, signature
+  vérifiée par l'application) ou code de l'application d'authentification (vérifié par le serveur). Ce n'est qu'un
+  DÉVERROUILLAGE sur l'appareil après une connexion par mot de passe : verrouillage après 30 min d'inactivité,
+  mot de passe redemandé au moins tous les 7 jours et après « Se déconnecter », 5 erreurs de PIN = PIN effacé.
+  PIN rangé sous forme d'empreinte PBKDF2 sur l'appareil (jamais envoyé). Interdit aux comptes concepteurs.
+
+- Assistant IA (v0.13.1, gratuit : Cloudflare Workers AI / Mistral ; Claude possible plus tard) : appelé par une
+  fonction serveur qui détient seule la clé ; les
+  données sont lues avec la session de la personne (mêmes règles RLS : rien de plus que ce qu'elle voit),
+  résumées en chiffres (sans noms ni téléphones) ; l'IA n'a aucun outil (elle ne modifie rien) ; budget
+  quotidien gratuit (Cloudflare refuse au-delà, sans facturer) + quota par personne.
+  v0.14 : l'assistant suit la politique du compte et de l'entreprise : identité lue avec la session de la
+  personne (refus si compte / entreprise désactivé ou double authentification non faite), fiche des droits
+  du rôle donnée à l'IA (copie vérifiée par test de js/auth.js), résumé limité aux rubriques visibles par
+  le rôle, options de la boule selon le rôle, conversation effacée au changement de compte.
+
+- v0.15 : le magasinier ne voit plus le budget, les dépenses ni les montants des achats (règle du serveur et
+  écrans) ; les droits changés par la direction (affectation à un chantier, rôle) arrivent en temps réel sur le
+  téléphone de la personne, qui recharge alors exactement ce qu'elle a le droit de voir (et retire le reste).
+
+- v0.19 : messagerie chiffrée **de bout en bout** (comme WhatsApp) : chaque appareil a sa paire de clés ECDH P-256
+  (clé privée non exportable, jamais envoyée) ; chaque message a sa propre clé AES-256-GCM, emballée pour chaque
+  appareil des participants (HKDF-SHA256) ; les pièces jointes sont chiffrées avec la même clé. Le serveur ne voit
+  que du chiffré. Code de sécurité de 60 chiffres pour vérifier son interlocuteur. Modification 15 min, suppression
+  pour tous 48 h, 3 épingles, 5 appareils par compte : imposés par le serveur. Limites : pas de double ratchet,
+  un nouvel appareil ne lit pas l'ancien historique chiffré, message en clair (signalé) si un participant n'a pas de clé.
+  Comparaison avec WhatsApp, Signal, Teams et les logiciels BTP : `docs/Dossier_technique_Build_Tracking_Pro.pdf`
+  (généré par `scripts/generer-pdf-dossier.py`).
+
 ## 3. Traçabilité
 
 - **Journal d'audit du serveur** (non modifiable) : comptes, accès support, chaque création / modification /
@@ -37,6 +66,8 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 
 - Politique de sécurité du contenu (CSP) : aucun script écrit dans la page, seuls l'application et les
   serveurs Supabase sont autorisés. Textes saisis par les utilisateurs toujours « échappés » avant affichage.
+- Page « Vérification de sécurité » (Cloudflare Turnstile) avant l'application, redemandée après 30 minutes
+  déconnecté de son compte (v0.11) ; c'est le serveur qui contrôle le jeton (la page seule ne suffirait pas).
 - Anti-robot Cloudflare Turnstile sur l'écran « code entreprise » et la connexion (v0.10), en plus de la
   limite de 20 essais par adresse IP et du blocage après 5 échecs.
 - Sauvegarde chiffrée CHAQUE NUIT dans Cloudflare R2 (Europe), copies non effaçables pendant 30 jours (v0.10).

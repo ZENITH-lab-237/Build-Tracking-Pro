@@ -6,6 +6,12 @@
  *
  * Fonctions : texte, messages VOCAUX, photos et documents, groupes (chantier, direction,
  * direction du groupe), accusés de lecture, présence (qui est en ligne), « en train d'écrire ».
+ *
+ * Version 0.19 « comme WhatsApp » : menu d'un message (appui long, clic droit ou bouton ⌄) avec
+ * réactions, Répondre (citation), Copier, Transférer, Important, Épingler, Modifier (15 min),
+ * Infos (lu / distribué), Supprimer pour moi, Supprimer pour tous (48 h) ; coches ✓ / ✓✓ / ✓✓ bleues ;
+ * barre des messages épinglés ; recherche dans la conversation ; CHIFFREMENT DE BOUT EN BOUT
+ * (cadenas sur les messages chiffrés) et code de sécurité à comparer entre les deux téléphones.
  * Qui peut écrire à qui : js/messagerie-regles.js (et le serveur le vérifie aussi).
  *
  * Optimisations (v0.6) :
@@ -25,8 +31,8 @@ import * as appels from '../appels.js';
 import { entreprise } from '../entreprise.js';
 import { reduireImage } from '../images.js';
 import { icone } from '../icones.js';
-import { formulaire, information } from '../ui.js';
-import { esc, toast, initiales, dateFr, aujourdhui, $$ } from '../utils.js';
+import { formulaire, information, confirmer } from '../ui.js';
+import { esc, toast, initiales, dateFr, dateHeureFr, aujourdhui, $$ } from '../utils.js';
 import { allerA, etatVide } from '../app.js';
 import { urlServeur } from '../serveur.js';
 
@@ -57,6 +63,11 @@ function fondEntreprise() {
  */
 let adresses = [];
 function adresse(piece) {
+  // Fichier chiffré : seulement sa version DÉCHIFFRÉE sur l'appareil (jamais le lien vers les octets chiffrés)
+  if (piece.chiffree) {
+    if (!(piece.blob instanceof Blob)) return '';
+    piece = { ...piece, url: '' };
+  }
   if (typeof piece.url === 'string' && piece.url.startsWith(`${urlServeur()}/storage/v1/object/sign/`)) return piece.url;
   if (!(piece.blob instanceof Blob)) return '';
   const type = piece.genre === 'audio' ? (piece.type || 'audio/webm').split(';')[0]
@@ -192,27 +203,118 @@ export async function afficher(conteneur, { id, query }) {
 
   let limite = PAGE;
   const affiches = new Map();   // id du message -> message affiché
+  const signatures = new Map(); // id du message -> état affiché (pour ne redessiner que ce qui change)
+  const masques = msg.masques(moi);       // « supprimés pour moi » (sur cet appareil)
+  const importants = msg.importants(moi); // messages marqués importants (étoile)
+  let reponseA = null;                    // message auquel on répond (citation)
+  const signature = (m) => JSON.stringify([m.texte, m.modifieLe, m.supprimePourTous, m.epingleLe, m.reactions, m.illisible, (m.pieces || []).length, importants.has(m.id)]);
+
+  /** Fichiers chiffrés : téléchargés et déchiffrés sur l'appareil, puis affichés normalement */
+  const fichiersDechiffres = new Map(); // chemin -> Blob
+  function dechiffrerPieces() {
+    const z = zone();
+    if (!z) return;
+    z.querySelectorAll('[data-dechiffrer]:not([data-encours])').forEach(async (el) => {
+      el.dataset.encours = '1';
+      const m = affiches.get(el.dataset.dechiffrer);
+      const p = m?.pieces?.[Number(el.dataset.index)];
+      if (!p) return;
+      try {
+        const blob = fichiersDechiffres.get(p.chemin) || await msg.ouvrirPieceChiffree(p);
+        fichiersDechiffres.set(p.chemin, blob);
+        if (el.isConnected) el.outerHTML = pieceHtml({ ...p, blob }, m.auteurId === moi.id, m.id, Number(el.dataset.index));
+      } catch {
+        if (el.isConnected) el.innerHTML = `${icone('horsLigne', 14)} Fichier chiffré disponible avec le réseau`;
+      }
+    });
+  }
+
+  /** Barre des messages épinglés (en haut de la conversation) : touchez pour y aller */
+  let rangEpingle = 0;
+  function majEpingles() {
+    const barre = fil.querySelector('#fil-epingles');
+    if (!barre) return;
+    const epingles = [...affiches.values()].filter((m) => m.epingleLe && !m.supprimePourTous).sort((a, b) => b.epingleLe.localeCompare(a.epingleLe));
+    barre.hidden = !epingles.length;
+    if (!epingles.length) return;
+    const m = epingles[rangEpingle % epingles.length];
+    barre.dataset.aller = m.id;
+    barre.innerHTML = `${icone('epingle', 16)}<span class="element-texte"><strong>Épinglé${epingles.length > 1 ? ` (${(rangEpingle % epingles.length) + 1}/${epingles.length})` : ''}</strong>
+      <small>${esc(msg.apercu(m).slice(0, 120))}</small></span>`;
+  }
+
+  /** Remonte jusqu'à un message et le fait clignoter */
+  function allerAuMessage(idMessage) {
+    const el = zone()?.querySelector(`[data-msg="${CSS.escape(idMessage)}"]`);
+    if (!el) { toast('Message plus ancien : touchez « Messages précédents »', 'info'); return; }
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('bulle-eclair');
+    void el.offsetWidth;
+    el.classList.add('bulle-eclair');
+  }
   let dernierAffiche = null;    // dernier message affiché (pour regrouper les bulles)
   let nouveauxEnBas = 0;        // messages arrivés pendant que l'utilisateur lit plus haut
 
-  /** HTML d'une bulle. "prec" = message précédent (séparateur de jour, regroupement) */
+  /** HTML d'un message. "prec" = message précédent (séparateur de jour, regroupement) */
   function htmlMessage(m, prec, { animer = false } = {}) {
-    const mien = m.auteurId === moi.id;
-    const auteur = personne(m.auteurId);
     const jour = m.envoyeLe.slice(0, 10);
     const nouveauJour = !prec || prec.envoyeLe.slice(0, 10) !== jour;
     const suite = !nouveauJour && prec.auteurId === m.auteurId && new Date(m.envoyeLe) - new Date(prec.envoyeLe) < GROUPEMENT_MS;
-    const groupe = conversation.type === 'groupe';
     return `${nouveauJour ? `<div class="fil-jour"><span>${jour === aujourdhui() ? 'Aujourd\'hui' : dateFr(m.envoyeLe)}</span></div>` : ''}
-      <div class="bulle-ligne ${mien ? 'mien' : ''} ${suite ? 'suite' : ''} ${animer ? 'bulle-entree' : ''} ${m.temporaire ? 'temporaire' : ''}" data-msg="${esc(m.id)}">
+      ${htmlBulle(m, { suite, animer })}`;
+  }
+
+  /** Une bulle seule (sert aussi à la redessiner après une modification, une réaction...) */
+  function htmlBulle(m, { suite = false, animer = false } = {}) {
+    const mien = m.auteurId === moi.id;
+    const auteur = personne(m.auteurId);
+    const groupe = conversation.type === 'groupe';
+    const actions = !m.temporaire && !m.enAttenteServeur;
+    let corps;
+    if (m.supprimePourTous) {
+      corps = `<p class="bulle-supprime">${icone('fermer', 14)} ${mien ? 'Vous avez supprimé ce message' : 'Ce message a été supprimé'}</p>`;
+    } else if (m.illisible) {
+      corps = `<p class="bulle-illisible">${icone('cadenas', 14)} ${m.illisible === 'autre_appareil'
+        ? 'Message chiffré pour un autre appareil : il ne peut pas être lu sur celui-ci.' : 'Message chiffré illisible (contenu altéré).'}</p>`;
+    } else {
+      corps = `${m.transfere ? `<span class="bulle-transfere">${icone('transferer', 12)} Transféré</span>` : ''}
+          ${citationHtml(m)}
+          ${(m.pieces || []).map((p, i) => pieceHtml(p, mien, m.id, i)).join('')}
+          ${m.texte ? `<p class="bulle-texte">${esc(m.texte)}</p>` : ''}`;
+    }
+    return `<div class="bulle-ligne ${mien ? 'mien' : ''} ${suite ? 'suite' : ''} ${animer ? 'bulle-entree' : ''} ${m.temporaire ? 'temporaire' : ''}" data-msg="${esc(m.id)}">
         ${!mien && groupe ? `<span class="avatar avatar-petit">${suite ? '' : esc(initiales(auteur?.nom))}</span>` : ''}
-        <div class="bulle">
+        <div class="bulle ${m.epingleLe ? 'epinglee' : ''}">
+          ${actions ? `<button type="button" class="bulle-options" data-options aria-label="Options du message">${icone('options', 16)}</button>` : ''}
           ${!mien && groupe && !suite ? `<span class="bulle-auteur">${esc(etiquette(auteur))}</span>` : ''}
-          ${(m.pieces || []).map((p) => pieceHtml(p, mien)).join('')}
-          ${m.texte ? `<p class="bulle-texte">${esc(m.texte)}</p>` : ''}
-          <span class="bulle-meta">${heure(m.envoyeLe)}${mien ? ` · <span class="bulle-etat">${etatMessage(m)}</span>` : ''}</span>
+          ${corps}
+          <span class="bulle-meta">${m.chiffre ? `<span class="bulle-cadenas" title="Chiffré de bout en bout">${icone('cadenas', 11)}<span class="sr">Chiffré</span></span>` : ''}${
+            m.epingleLe ? `<span title="Épinglé">${icone('epingle', 11)}</span>` : ''}${
+            importants.has(m.id) ? `<span class="bulle-important" title="Important">${icone('etoile', 11)}</span>` : ''}${
+            m.modifieLe && !m.supprimePourTous ? '<em class="bulle-modifie">modifié</em> ' : ''}${heure(m.envoyeLe)}${
+            mien && !m.supprimePourTous ? ` · <span class="bulle-etat">${etatMessage(m)}</span>` : ''}</span>
+          ${reactionsHtml(m)}
         </div>
       </div>`;
+  }
+
+  /** Message cité (réponse) : touchez pour remonter jusqu'à lui */
+  function citationHtml(m) {
+    if (!m.repondA) return '';
+    const c = affiches.get(m.repondA);
+    const qui = c ? (c.auteurId === moi.id ? 'Vous' : personne(c.auteurId)?.nom || '') : '';
+    return `<button type="button" class="bulle-citation" data-aller="${esc(m.repondA)}">
+        <strong>${esc(qui)}</strong><span>${esc(c ? msg.apercu(c).slice(0, 140) : 'Message plus ancien')}</span></button>`;
+  }
+
+  /** Réactions sous la bulle (une par personne) ; toucher la sienne la retire */
+  function reactionsHtml(m) {
+    if (!m.reactions?.length || m.supprimePourTous) return '';
+    const parEmoji = new Map();
+    m.reactions.forEach((r) => parEmoji.set(r.emoji, [...(parEmoji.get(r.emoji) || []), r.id]));
+    return `<div class="bulle-reactions">${[...parEmoji].map(([e, ids]) => `
+      <button type="button" class="reaction ${ids.includes(moi.id) ? 'mienne' : ''}" data-reaction="${esc(e)}"
+        title="${esc(ids.map((u) => (u === moi.id ? 'Vous' : personne(u)?.nom || '')).join(', '))}">${esc(e)}${ids.length > 1 ? `<small>${ids.length}</small>` : ''}</button>`).join('')}</div>`;
   }
 
   /** "Nom · fonction" sans répétition (ex. le compte "Directeur général" d'une filiale) */
@@ -222,22 +324,33 @@ export async function afficher(conteneur, { id, query }) {
     return f.startsWith(a.nom) ? f : [a.nom, f].filter(Boolean).join(' · ');
   }
 
-  /** "Envoi…", "En attente d'envoi", "Envoyé", "Lu", "Lu par 3" */
+  /**
+   * Coches comme WhatsApp : ✓ envoyé au serveur, ✓✓ gris distribué à tous, ✓✓ bleu lu par tous.
+   * Dans un groupe lu en partie : « Lu par 2 ». Le texte reste lisible par les lecteurs d'écran.
+   */
   function etatMessage(m) {
     if (m.temporaire) return '<span class="mini-roue"></span>Envoi…';
     if (m.enAttenteServeur) return 'En attente d\'envoi';
-    const autres = (m.luPar || []).filter((u) => u !== moi.id).length;
-    if (!autres) return 'Envoyé';
-    return conversation.type === 'groupe' ? `Lu par ${autres}` : `${icone('valider', 12)}Lu`;
+    const autres = Math.max(1, conversation.participants.filter((u) => u !== moi.id).length);
+    const lus = (m.luPar || []).filter((u) => u !== moi.id).length;
+    const recus = msg.modeServeur() ? new Set([...(m.recuPar || []), ...(m.luPar || [])].filter((u) => u !== moi.id)).size : autres;
+    if (lus >= autres) return `<span class="coches lu" aria-hidden="true">✓✓</span>${conversation.type === 'groupe' ? '<span class="sr">Lu par tous</span>' : 'Lu'}`;
+    if (lus) return `<span class="coches ${recus >= autres ? '' : 'simple'}" aria-hidden="true">${recus >= autres ? '✓✓' : '✓'}</span>Lu par ${lus}`;
+    if (recus >= autres) return '<span class="coches" aria-hidden="true">✓✓</span><span class="sr">Distribué</span>';
+    return '<span class="coches simple" aria-hidden="true">✓</span><span class="sr">Envoyé</span>';
   }
 
-  function pieceHtml(p, mien = false) {
+  function pieceHtml(p, mien = false, messageId = '', index = 0) {
     // Trace d'un appel vocal (écrite par le serveur ; l'auteur du message est toujours l'appelant)
     if (p.genre === 'appel') {
       const libelle = p.statut === 'termine' ? 'Appel vocal' : p.statut === 'refuse' ? 'Appel refusé' : mien ? 'Sans réponse' : 'Appel manqué';
       return `<div class="piece-appel appel-${esc(p.statut || 'manque')}">
           <span class="piece-appel-icone">${icone(p.statut === 'termine' ? 'telephone' : 'appelManque', 18)}</span>
           <span class="element-texte"><strong>${libelle}</strong>${p.statut === 'termine' ? `<small>${duree(p.duree || 0)}</small>` : ''}</span></div>`;
+    }
+    // Fichier chiffré de bout en bout : téléchargé puis déchiffré sur l'appareil (voir dechiffrerPieces)
+    if (p.chiffree && !p.blob) {
+      return `<div class="piece-chiffree" data-dechiffrer="${esc(messageId)}" data-index="${index}">${icone('cadenas', 16)}<span>${esc(p.nom)} · déchiffrement…</span></div>`;
     }
     const url = adresse(p);
     if (!url) return `<p class="piece-indisponible">${icone('horsLigne', 14)} ${p.genre === 'audio' ? 'Vocal' : 'Fichier'} disponible avec le réseau</p>`;
@@ -268,13 +381,18 @@ export async function afficher(conteneur, { id, query }) {
     if (!z) return;
     const hauteurAvant = z.scrollHeight;
     libererAdresses();
-    const messages = await msg.messagesDe(conversation.id, { limite });
+    const messages = (await msg.messagesDe(conversation.id, { limite })).filter((m) => !masques.has(m.id));
     affiches.clear();
+    messages.forEach((m) => affiches.set(m.id, m)); // d'abord tous connus (citations vers un message plus haut)
     let prec = null;
     const html = messages.map((m) => { const h = htmlMessage(m, prec); prec = m; affiches.set(m.id, m); return h; }).join('');
     dernierAffiche = prec;
     z.innerHTML = (messages.plusAnciens ? `<button type="button" class="btn btn-fantome btn-petit fil-precedents" id="btn-precedents">${icone('historique', 16)}Messages précédents</button>` : '')
+      + (conversation.serveur ? `<p class="fil-chiffrement">${icone('cadenas', 13)} Les messages marqués d'un cadenas sont chiffrés de bout en bout : personne en dehors de cette conversation, pas même le serveur, ne peut les lire.</p>` : '')
       + (html || `<div class="fil-vide">${icone('message', 32)}<p>Aucun message. Écrivez le premier !</p></div>`);
+    messages.forEach((m) => signatures.set(m.id, signature(m)));
+    dechiffrerPieces();
+    majEpingles();
     if (garderPosition) z.scrollTop = z.scrollHeight - hauteurAvant; // on reste au même endroit
     else allerEnBas();
     z.querySelector('#btn-precedents')?.addEventListener('click', () => { limite += PAGE; chargerMessages({ garderPosition: true }); });
@@ -285,29 +403,42 @@ export async function afficher(conteneur, { id, query }) {
    * Mise à jour INCRÉMENTALE : on ajoute seulement les nouveaux messages (avec animation)
    * et on met à jour l'état « Lu » des messages déjà affichés. Rien n'est redessiné.
    */
-  async function majMessages() {
+  async function majMessages({ apresEnvoi = false } = {}) {
     const z = zone();
     if (!z || !toujoursAffiche()) return;
     const enBas = presqueEnBas();
-    const messages = await msg.messagesDe(conversation.id, { limite: Math.max(limite, PAGE) }).catch(() => null);
-    if (!messages) return;
-    z.querySelectorAll('.temporaire').forEach((el) => el.remove()); // bulles "Envoi…" remplacées par les vraies
+    const recus = await msg.messagesDe(conversation.id, { limite: Math.max(limite, PAGE) }).catch(() => null);
+    if (!recus) return;
+    const messages = recus.filter((m) => !masques.has(m.id));
+    // Bulles « Envoi… » remplacées par les vraies, seulement une fois l'envoi terminé
+    // (un autre événement temps réel peut arriver pendant le chiffrement et l'envoi)
+    if (apresEnvoi) z.querySelectorAll('.temporaire').forEach((el) => el.remove());
     z.querySelector('.fil-vide')?.remove();
     let arrives = 0;
     for (const m of messages) {
       const ancien = affiches.get(m.id);
       if (ancien) {
-        // Accusé de lecture mis à jour sur place
-        const etat = z.querySelector(`[data-msg="${CSS.escape(m.id)}"] .bulle-etat`);
-        if (etat && m.auteurId === moi.id) etat.innerHTML = etatMessage(m);
         affiches.set(m.id, m);
+        const el = z.querySelector(`[data-msg="${CSS.escape(m.id)}"]`);
+        if (el && signatures.get(m.id) !== signature(m)) {
+          // Modifié, supprimé pour tous, épinglé, réaction : seule cette bulle est redessinée
+          el.outerHTML = htmlBulle(m, { suite: el.classList.contains('suite') });
+          signatures.set(m.id, signature(m));
+          continue;
+        }
+        // Accusé de lecture mis à jour sur place
+        const etat = el?.querySelector('.bulle-etat');
+        if (etat && m.auteurId === moi.id) etat.innerHTML = etatMessage(m);
         continue;
       }
-      z.insertAdjacentHTML('beforeend', htmlMessage(m, dernierAffiche, { animer: true }));
       affiches.set(m.id, m);
+      signatures.set(m.id, signature(m));
+      z.insertAdjacentHTML('beforeend', htmlMessage(m, dernierAffiche, { animer: true }));
       dernierAffiche = m;
       if (m.auteurId !== moi.id) arrives++;
     }
+    dechiffrerPieces();
+    majEpingles();
     if (enBas) allerEnBas(true);
     else if (arrives) { nouveauxEnBas += arrives; majBoutonBas(); }
     if (arrives) await msg.marquerLus(conversation.id, moi).catch(() => {});
@@ -344,6 +475,249 @@ export async function afficher(conteneur, { id, query }) {
     majSaisiesListe();
   }
 
+  /* ================================================================ */
+  /* Actions sur un message (comme WhatsApp)                          */
+  /* ================================================================ */
+
+  /** Toucher : options, réaction, citation. Appui long (téléphone) ou clic droit : menu. */
+  function brancherActions(z, peut) {
+    z.addEventListener('click', async (e) => {
+      const ligne = e.target.closest('[data-msg]');
+      const m = ligne && affiches.get(ligne.dataset.msg);
+      if (e.target.closest('[data-aller]')) { allerAuMessage(e.target.closest('[data-aller]').dataset.aller); return; }
+      if (!m) return;
+      if (e.target.closest('[data-options]')) { ouvrirMenu(m, peut); return; }
+      const r = e.target.closest('[data-reaction]');
+      if (r) {
+        const mienne = (m.reactions || []).find((x) => x.id === moi.id)?.emoji === r.dataset.reaction;
+        await action(() => msg.reagir(m, mienne ? null : r.dataset.reaction, moi));
+      }
+    });
+    z.addEventListener('contextmenu', (e) => {
+      const ligne = e.target.closest('[data-msg]');
+      const m = ligne && affiches.get(ligne.dataset.msg);
+      if (!m || e.target.closest('a, audio')) return;
+      e.preventDefault();
+      ouvrirMenu(m, peut);
+    });
+    let minuterie = null;
+    z.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      const ligne = e.target.closest('[data-msg]');
+      const m = ligne && affiches.get(ligne.dataset.msg);
+      if (!m) return;
+      minuterie = setTimeout(() => { navigator.vibrate?.(15); ouvrirMenu(m, peut); }, 550);
+    });
+    ['pointerup', 'pointercancel', 'pointermove'].forEach((t) => z.addEventListener(t, () => clearTimeout(minuterie), { passive: true }));
+  }
+
+  /** Exécute une action puis met l'écran à jour ; une erreur est affichée clairement */
+  async function action(fonction, messageOk = '') {
+    try {
+      await fonction();
+      if (messageOk) toast(messageOk);
+      await majMessages();
+      dessinerListePlusTard();
+    } catch (err) {
+      toast(err.message, 'erreur');
+    }
+  }
+
+  /** Menu d'un message : réactions en haut, puis les actions permises */
+  async function ouvrirMenu(m, peut) {
+    if (m.temporaire || m.enAttenteServeur) return;
+    const mien = m.auteurId === moi.id;
+    const lisible = !m.supprimePourTous && !m.illisible;
+    const appel = (m.pieces || []).some((p) => p.genre === 'appel');
+    const choix = [
+      peut && lisible && ['repondre', 'repondre', 'Répondre'],
+      lisible && m.texte && ['copier', 'copier', 'Copier'],
+      lisible && !appel && ['transferer', 'transferer', 'Transférer'],
+      !m.supprimePourTous && ['important', 'etoile', importants.has(m.id) ? 'Retirer des importants' : 'Important'],
+      peut && !m.supprimePourTous && ['epingler', 'epingle', m.epingleLe ? 'Désépingler' : 'Épingler'],
+      mien && lisible && m.texte && msg.modifiable(m) && ['modifier', 'modifier', 'Modifier'],
+      mien && ['infos', 'info', 'Infos'],
+      ['masquer', 'supprimer', 'Supprimer pour moi'],
+      mien && msg.supprimablePourTous(m) && ['supprimer_tous', 'supprimer', 'Supprimer pour tous'],
+    ].filter(Boolean);
+    const maReaction = (m.reactions || []).find((x) => x.id === moi.id)?.emoji;
+    let choisi = null;
+    await formulaire({
+      titre: 'Message',
+      ok: 'Fermer',
+      annuler: false,
+      html: `
+        ${peut && lisible ? `<div class="menu-reactions" role="group" aria-label="Réagir">
+          ${msg.EMOJIS.map((e) => `<button type="button" class="reaction-choix ${e === maReaction ? 'mienne' : ''}" data-choix="emoji:${esc(e)}" aria-label="Réagir ${esc(e)}">${esc(e)}</button>`).join('')}</div>` : ''}
+        <div class="menu-message">
+          ${choix.map(([cle, ic, libelle]) => `<button type="button" class="menu-action ${cle === 'supprimer_tous' || cle === 'masquer' ? 'danger' : ''}" data-choix="${cle}">${icone(ic, 18)}<span>${esc(libelle)}</span></button>`).join('')}
+        </div>`,
+      apresOuverture: (dlg) => {
+        dlg.querySelector('[type=submit]').hidden = true;
+        dlg.querySelectorAll('[data-choix]').forEach((b) => b.addEventListener('click', () => { choisi = b.dataset.choix; dlg.close(); }));
+      },
+    });
+    if (!choisi) return;
+    if (choisi.startsWith('emoji:')) {
+      const e = choisi.slice(6);
+      await action(() => msg.reagir(m, e === maReaction ? null : e, moi));
+      return;
+    }
+    switch (choisi) {
+      case 'repondre': repondre(m); break;
+      case 'copier':
+        try { await navigator.clipboard.writeText(m.texte); toast('Message copié'); } catch { toast('Copie impossible sur cet appareil', 'erreur'); }
+        break;
+      case 'transferer': await transferer(m); break;
+      case 'important': {
+        const oui = msg.basculerImportant(m.id, moi);
+        if (oui) importants.add(m.id); else importants.delete(m.id);
+        await majMessages();
+        toast(oui ? 'Marqué important' : 'Retiré des importants');
+        break;
+      }
+      case 'epingler': await action(() => msg.epingler(m, !m.epingleLe), m.epingleLe ? 'Message désépinglé' : 'Message épinglé'); break;
+      case 'modifier': {
+        const v = await formulaire({
+          titre: 'Modifier le message', ok: 'Enregistrer',
+          html: `<label class="champ"><span>Message</span><textarea name="texte" rows="4" maxlength="4000" required>${esc(m.texte)}</textarea></label>
+            <p class="aide">Modifiable pendant ${msg.DELAI_MODIFICATION_MIN} minutes après l'envoi. La mention « modifié » apparaît chez tout le monde.</p>`,
+        });
+        if (v?.texte?.trim() && v.texte.trim() !== m.texte) await action(() => msg.modifier(m, v.texte, moi), 'Message modifié');
+        break;
+      }
+      case 'infos': infosMessage(m); break;
+      case 'masquer':
+        if (!await confirmer('Ce message disparaîtra de cet appareil seulement. Les autres participants le gardent.', { titre: 'Supprimer pour moi', ok: 'Supprimer', danger: true })) return;
+        msg.masquerPourMoi(m.id, moi);
+        masques.add(m.id);
+        affiches.delete(m.id);
+        zone()?.querySelector(`[data-msg="${CSS.escape(m.id)}"]`)?.remove();
+        majEpingles();
+        break;
+      case 'supprimer_tous':
+        if (!await confirmer('Le message (et ses fichiers) sera effacé pour tous les participants, y compris sur le serveur. « Ce message a été supprimé » restera visible.', { titre: 'Supprimer pour tous', ok: 'Supprimer pour tous', danger: true })) return;
+        await action(() => msg.supprimerPourTous(m, moi), 'Message supprimé pour tous');
+        break;
+      default: break;
+    }
+  }
+
+  /** Répondre : citation au-dessus de la zone de saisie */
+  function repondre(m) {
+    const barre = fil.querySelector('#fil-reponse');
+    if (!barre) return;
+    reponseA = m;
+    barre.hidden = false;
+    barre.innerHTML = `<span class="element-texte"><strong>${icone('repondre', 14)} ${esc(m.auteurId === moi.id ? 'Vous' : personne(m.auteurId)?.nom || '')}</strong>
+        <small>${esc(msg.apercu(m).slice(0, 140))}</small></span>
+      <button type="button" class="btn-icone" data-annuler-reponse aria-label="Annuler la réponse">${icone('fermer', 16)}</button>`;
+    fil.querySelector('#compositeur textarea')?.focus();
+  }
+  function annulerReponse() {
+    reponseA = null;
+    const barre = fil.querySelector('#fil-reponse');
+    if (barre) { barre.hidden = true; barre.innerHTML = ''; }
+  }
+
+  /** Transférer vers 5 conversations au plus (les règles de communication s'appliquent toujours) */
+  async function transferer(m) {
+    const conversations = (await msg.conversationsDe(moi).catch(() => []))
+      .filter((c) => c.id !== conversation.id && peutEnvoyer(c, moi, utilisateurs));
+    if (!conversations.length) { toast('Aucune autre conversation disponible', 'info'); return; }
+    const v = await formulaire({
+      titre: 'Transférer à…', ok: 'Transférer',
+      html: `<p class="aide">5 conversations au plus. Le message portera la mention « Transféré ».</p>
+        <div class="liste-transfert">${conversations.map((c) => `
+          <label class="case"><input type="checkbox" name="c_${esc(c.id)}" value="1"> <span>${esc(titreConv(c))}</span></label>`).join('')}</div>`,
+      valider: (val) => {
+        const n = Object.keys(val).filter((k) => k.startsWith('c_')).length;
+        return !n ? 'Choisissez au moins une conversation.' : n > 5 ? 'Pas plus de 5 conversations à la fois.' : '';
+      },
+    });
+    if (!v) return;
+    const cibles = conversations.filter((c) => v[`c_${c.id}`]);
+    try {
+      // Les fichiers sont récupérés (et déchiffrés) sur l'appareil, puis renvoyés comme nouveaux fichiers
+      const pieces = [];
+      for (const p of m.pieces || []) {
+        let blob = p.blob || fichiersDechiffres.get(p.chemin);
+        if (!blob && p.chiffree) blob = await msg.ouvrirPieceChiffree(p);
+        if (!blob && p.url) blob = await (await fetch(p.url)).blob();
+        if (!blob) throw new Error('Fichier indisponible (réseau ?)');
+        pieces.push({ nom: p.nom, type: p.type, taille: blob.size, genre: p.genre, duree: p.duree || null, blob });
+      }
+      for (const c of cibles) await msg.envoyer(c, moi, { texte: m.texte || '', pieces, transfere: true });
+      toast(`Transféré à ${cibles.length} conversation${cibles.length > 1 ? 's' : ''}`);
+      dessinerListePlusTard();
+    } catch (err) {
+      toast(err.message, 'erreur');
+    }
+  }
+
+  /** Infos : envoyé, distribué à, lu par (avec l'heure de lecture quand le serveur la connaît) */
+  function infosMessage(m) {
+    const autres = conversation.participants.filter((u) => u !== moi.id);
+    const lecture = (u) => (m.lectures || []).find((l) => l.id === u)?.le;
+    const lus = autres.filter((u) => (m.luPar || []).includes(u));
+    const recus = autres.filter((u) => !lus.includes(u) && (!msg.modeServeur() || (m.recuPar || []).includes(u)));
+    const attente = autres.filter((u) => !lus.includes(u) && !recus.includes(u));
+    const ligne = (u, quand) => `<li><strong>${esc(personne(u)?.nom || u)}</strong>${quand ? ` <small>${esc(dateHeureFr(quand))}</small>` : ''}</li>`;
+    information({
+      titre: 'Infos du message',
+      ok: 'Fermer',
+      html: `<p>Envoyé le ${esc(dateHeureFr(m.envoyeLe))}${m.modifieLe ? ` · modifié le ${esc(dateHeureFr(m.modifieLe))}` : ''}</p>
+        <p>${m.chiffre ? `${icone('cadenas', 14)} Chiffré de bout en bout` : conversation.serveur ? `${icone('info', 14)} Non chiffré : un participant n'avait pas encore d'appareil équipé (version 0.19)` : `${icone('info', 14)} Mode local : le message n'a pas quitté cet appareil`}</p>
+        <p class="champ-titre"><span class="coches lu">✓✓</span> Lu par (${lus.length})</p><ul class="liste-infos">${lus.map((u) => ligne(u, lecture(u))).join('') || '<li>—</li>'}</ul>
+        <p class="champ-titre"><span class="coches">✓✓</span> Distribué à (${recus.length})</p><ul class="liste-infos">${recus.map((u) => ligne(u)).join('') || '<li>—</li>'}</ul>
+        ${attente.length ? `<p class="champ-titre"><span class="coches simple">✓</span> Pas encore reçu (${attente.length})</p><ul class="liste-infos">${attente.map((u) => ligne(u)).join('')}</ul>` : ''}`,
+    });
+  }
+
+  /** Recherche dans la conversation (messages chargés) : surligne et va au plus récent */
+  function brancherRecherche() {
+    const bandeau = fil.querySelector('#fil-recherche');
+    const champ = fil.querySelector('#champ-chercher-fil');
+    const compte = fil.querySelector('#resultats-fil');
+    let trouves = [];
+    let rang = 0;
+    fil.querySelector('#btn-chercher-fil').addEventListener('click', () => {
+      bandeau.hidden = !bandeau.hidden;
+      if (!bandeau.hidden) champ.focus();
+      else { champ.value = ''; champ.dispatchEvent(new Event('input')); }
+    });
+    champ.addEventListener('input', () => {
+      const t = champ.value.trim().toLowerCase();
+      $$('.bulle-trouvee', zone()).forEach((el) => el.classList.remove('bulle-trouvee'));
+      trouves = !t ? [] : [...affiches.values()].filter((m) => !m.supprimePourTous && `${m.texte} ${(m.pieces || []).map((p) => p.nom).join(' ')}`.toLowerCase().includes(t)).map((m) => m.id).reverse();
+      trouves.forEach((i) => zone()?.querySelector(`[data-msg="${CSS.escape(i)}"]`)?.classList.add('bulle-trouvee'));
+      compte.textContent = t ? `${trouves.length} résultat${trouves.length > 1 ? 's' : ''}` : '';
+      rang = 0;
+      if (trouves.length) allerAuMessage(trouves[0]);
+    });
+    champ.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !trouves.length) return;
+      e.preventDefault();
+      rang = (rang + 1) % trouves.length;
+      allerAuMessage(trouves[rang]);
+    });
+  }
+
+  /** Code de sécurité : identique sur les deux téléphones si personne n'a substitué de clé */
+  async function codeSecurite() {
+    try {
+      const { code, appareils } = await msg.codeSecurite(autreDe(conversation));
+      information({
+        titre: 'Chiffrement de bout en bout', ok: 'Fermer',
+        html: `<p>Les messages et fichiers de cette conversation sont chiffrés sur votre téléphone et ne peuvent être lus que par vous et ${esc(titreConv(conversation))}. Le serveur ne voit que des données illisibles.</p>
+          <p class="code-securite">${esc(code)}</p>
+          <p class="aide">Comparez ce code avec celui affiché sur le téléphone de votre collègue (en personne ou par appel). S'il est identique, personne n'a pu s'interposer. Il change quand l'un de vous utilise un nouvel appareil (${appareils} appareil(s) en tout).</p>`,
+      });
+    } catch {
+      toast('Code indisponible : réseau nécessaire', 'erreur');
+    }
+  }
+
   if (conversation) {
     const peut = peutEnvoyer(conversation, moi, utilisateurs);
     fil.innerHTML = `
@@ -351,14 +725,23 @@ export async function afficher(conteneur, { id, query }) {
         <a class="btn-icone fil-retour" href="#/messagerie" aria-label="Retour aux conversations">${icone('gauche', 20)}</a>
         ${avatarConv(conversation)}
         <div class="element-texte"><strong>${esc(titreConv(conversation))}</strong><small class="meta" id="fil-sous-titre">${esc(sousTitreConv(conversation))}</small></div>
+        <button type="button" class="btn-icone" id="btn-chercher-fil" aria-label="Rechercher dans la conversation" title="Rechercher">${icone('recherche', 20)}</button>
+        ${conversation.serveur && conversation.type === 'directe'
+          ? `<button type="button" class="btn-icone" id="btn-securite" aria-label="Code de sécurité" title="Chiffrement : code de sécurité">${icone('bouclier', 20)}</button>` : ''}
         ${peut && conversation.serveur && conversation.type === 'directe' && appels.appelsDisponibles()
           ? `<button type="button" class="btn-icone btn-appel" id="btn-appel" aria-label="Appel vocal" title="Appel vocal">${icone('telephone', 20)}</button>` : ''}
       </header>
+      <div class="fil-recherche" id="fil-recherche" hidden>
+        <input type="search" id="champ-chercher-fil" placeholder="Rechercher dans la conversation" aria-label="Rechercher dans la conversation">
+        <small id="resultats-fil"></small>
+      </div>
+      <button type="button" class="fil-epingles" id="fil-epingles" hidden></button>
       <div class="fil-messages" id="fil-messages" aria-live="polite"></div>
       <div class="saisie-indicateur" id="saisie" hidden><span class="points"><i></i><i></i><i></i></span><span></span></div>
       <button type="button" class="btn-bas" id="btn-bas" hidden aria-label="Aller aux derniers messages">${icone('gauche', 18)}<span></span></button>
       ${peut ? `
         <div class="fil-pieces" id="fil-pieces" hidden></div>
+        <div class="fil-reponse" id="fil-reponse" hidden></div>
         <form class="compositeur" id="compositeur">
           <label class="btn-icone" title="Joindre un fichier">${icone('trombone', 20)}
             <input type="file" id="champ-fichiers" accept="${msg.ACCEPT}" multiple hidden></label>
@@ -382,6 +765,14 @@ export async function afficher(conteneur, { id, query }) {
       appels.lancerAppel(conversation.id, { nom: autre?.nom || titreConv(conversation), fonction: autre?.fonction || '' });
     });
     brancherPhotos(zone());
+    brancherActions(zone(), peut);
+    brancherRecherche();
+    fil.querySelector('#fil-epingles').addEventListener('click', (e) => {
+      allerAuMessage(e.currentTarget.dataset.aller);
+      rangEpingle++;
+      majEpingles();
+    });
+    fil.querySelector('#btn-securite')?.addEventListener('click', () => codeSecurite());
     zone().addEventListener('scroll', majBoutonBas, { passive: true });
     fil.querySelector('#btn-bas').addEventListener('click', () => { nouveauxEnBas = 0; allerEnBas(true); });
     await chargerMessages();
@@ -398,6 +789,7 @@ export async function afficher(conteneur, { id, query }) {
     const btnMicro = fil.querySelector('#btn-micro');
     const zonePieces = fil.querySelector('#fil-pieces');
     let pieces = []; // pièces jointes en attente d'envoi
+    fil.querySelector('#fil-reponse').addEventListener('click', (e) => { if (e.target.closest('[data-annuler-reponse]')) annulerReponse(); });
 
     // Le bouton "envoyer" remplace le micro dès qu'il y a quelque chose à envoyer
     const majBoutons = () => {
@@ -446,13 +838,13 @@ export async function afficher(conteneur, { id, query }) {
      * puis la vraie bulle la remplace dès que le serveur confirme.
      */
     async function envoyerContenu(contenu) {
-      const temporaire = { id: `tmp_${Date.now()}`, auteurId: moi.id, texte: contenu.texte || '', pieces: contenu.pieces || [], envoyeLe: new Date().toISOString(), temporaire: true };
+      const temporaire = { id: `tmp_${Date.now()}`, auteurId: moi.id, texte: contenu.texte || '', pieces: contenu.pieces || [], repondA: contenu.repondA || null, envoyeLe: new Date().toISOString(), temporaire: true };
       zone().querySelector('.fil-vide')?.remove();
       zone().insertAdjacentHTML('beforeend', htmlMessage(temporaire, dernierAffiche, { animer: true }));
       allerEnBas(true);
       try {
         await msg.envoyer(conversation, moi, contenu);
-        await majMessages();
+        await majMessages({ apresEnvoi: true });
         dessinerListePlusTard();
         return true;
       } catch (err) {
@@ -465,7 +857,8 @@ export async function afficher(conteneur, { id, query }) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!zoneTexte.value.trim() && !pieces.length) return;
-      const contenu = { texte: zoneTexte.value, pieces };
+      const contenu = { texte: zoneTexte.value, pieces, repondA: reponseA?.id || null };
+      annulerReponse();
       zoneTexte.value = '';
       zoneTexte.style.height = 'auto';
       pieces = [];

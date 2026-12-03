@@ -33,7 +33,7 @@ const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
   'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test').split(',').map((o) => o.trim());
 
 const ROLES_CLIENT = ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur',
-  'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe', 'developpeur'];
+  'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'commercial', 'responsable_production', 'equipe', 'developpeur'];
 const ROLES_TECHNIQUES = ['concepteur', 'developpeur']; // double authentification obligatoire
 
 const email = (identifiant: string, code: string) => `${identifiant}@${code.toLowerCase()}.btp.example.com`;

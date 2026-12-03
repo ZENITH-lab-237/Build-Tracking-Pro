@@ -53,7 +53,7 @@ export async function afficher(conteneur, { query }) {
             <span>${icone('equipe', 14)}${Number(r.effectif) || 0} pers.</span>
             ${r.photos?.length ? `<span>${icone('photo', 14)}${r.photos.length}</span>` : ''}
             ${r.position ? `<span>${icone('position', 14)}Localisé</span>` : ''}
-            <span>${icone('utilisateur', 14)}${esc(nomUtil(r.auteurId))}</span>
+            <span>${icone('utilisateur', 14)}${(() => { const a = auth.auteurDe(r, utilisateurs); return `${esc(a.nom)}${a.poste ? ` <small class="poste">${esc(a.poste)}</small>` : ''}`; })()}</span>
           </div>
           ${r.securite?.accident ? pastille('critique', 'bouclier', 'Accident déclaré') : securiteKo ? pastille('attention', 'bouclier', 'Point sécurité') : r.incidents ? pastille('attention', 'alerte', 'Incident signalé') : ''}
         </a>`;

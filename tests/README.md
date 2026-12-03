@@ -12,6 +12,16 @@ se connecte avec différents comptes et vérifie que **chaque rôle ne voit et n
 | `serveur-appels.test.js` | démonstration | Appels vocaux entre deux téléphones : accepté, refusé, manqué, appel hors règles refusé par le serveur |
 | `serveur-securite.test.js` | démonstration + production | Corrections de l'audit (lot 1) : accès support accordé par le DG, journal d'audit, pièces jointes contrôlées, mot de passe temporaire, présence privée, double authentification au choix |
 | `mise-a-jour.test.js` | démonstration | Téléphone utilisé avec une ancienne version, puis mis à jour : l'application doit démarrer (voir l'en-tête du fichier) |
+| `local-assistant-droits.test.js` | aucun (hors ligne) | Assistant IA : droits identiques à l'application (js/auth.js = droits.ts), options de la boule selon le rôle |
+| `serveur-documents.test.js` | démonstration | Gestionnaire de fichiers (v0.17) : dossiers par niveau d'accès (tous, finances, chantier), envoi et lecture d'un PDF, refus du serveur hors droits, archives, suppression par le DG (remise en état) |
+| `local-ventes.test.js` | aucun (hors ligne) | Ventes (v0.18) : commercial (devis → commande → bon de livraison → facture, totaux, montant en lettres), magasinier et production sans aucun prix (livraison, stock, production, ajustement), comptable (encaissement), refus hors ventes, réglages du DG |
+| `serveur-ventes.test.js` | démonstration (`NODE_USE_ENV_PROXY=1`) | Ventes (v0.18) : 39 règles du SERVEUR par appels directs à l'API (numéros sans trou, totaux vérifiés, facture figée, bon de livraison sans prix et pas plus que commandé, sorties conformes au bon, encaissements plafonnés, lecture des prix interdite au magasin). Effacer ensuite les documents `tst_…` et leurs numéros |
+| `local-messagerie-whatsapp.test.js` | aucun (hors ligne) | Messagerie (v0.19) « comme WhatsApp » en mode local : menu d'un message, réactions, répondre (citation), modifier (15 min), supprimer pour moi / pour tous (48 h), épingler, important, recherche, transfert, coches et infos, refus hors délai, chiffrement des fichiers (AES-GCM, altération détectée) |
+| `serveur-messagerie-whatsapp.test.js` | démonstration (deux puis trois téléphones) | Messagerie (v0.19) sur le serveur : CHIFFREMENT DE BOUT EN BOUT (texte et fichiers illisibles sur le serveur, nom et type cachés), ✓✓ bleu, réaction / réponse / modification / épinglage / suppression pour tous en temps réel, code de sécurité identique, 10 refus du serveur, second appareil (ancien historique illisible, nouveaux messages lisibles). Effacer ensuite les messages de test (marque affichée) |
+| `local-v015.test.js` | aucun (hors ligne) | v0.15 : photo de rapport ouverte en grand, poste de l'auteur, magasinier sans montants, étapes qui calculent l'avancement, nouveau chantier avec étapes types, « Se déconnecter » → verrouillage (PIN) |
+| `serveur-affectation.test.js` | démonstration | Affectation à un chantier en temps réel : le chantier et ses données apparaissent chez l'employé sans recharger, puis disparaissent au retrait (remise en état) |
+| `local-deverrouillage.test.js` | aucun (hors ligne) | Connexion rapide (v0.12) : code PIN (PIN faciles refusés, 5 erreurs = PIN effacé), empreinte avec un capteur virtuel (signature vérifiée, signature falsifiée refusée), verrouillage après 30 min, retour au mot de passe |
+| `serveur-deverrouillage-code.test.js` | démonstration | Connexion rapide par le code de l'application d'authentification, vérifié par le serveur (remise en état à la fin) |
 | `serveur-modules-metier.test.js` | démonstration | Modules métier sur le serveur : chaque rôle ne reçoit que ses chantiers, marges invisibles, seuils de validation, refus annulé sur le téléphone, temps réel, conflits, effacement à la déconnexion |
 
 ## Lancer les tests
@@ -28,6 +38,11 @@ node serveur-modules-metier.test.js     # demande le réseau
 Chaque test affiche `RÉSULTAT : N réussies, 0 échec(s)`. Les captures d'écran vont dans `tests/captures/`.
 
 ## À savoir
+
+- Anti-robot (v0.10–0.11) : les tests remplacent le script Cloudflare Turnstile par `faux-turnstile.js`
+  (un navigateur automatique est reconnu comme robot par le vrai). Le serveur de PRODUCTION refuse ce faux
+  jeton dès que `TURNSTILE_SECRET` / le captcha Supabase sont activés : les parties « production » des tests
+  `serveur-*` (code CONCEPT-…, comptes concepteurs) ne passent alors plus. Les désactiver le temps des tests.
 
 - Les tests « serveur » écrivent sur les VRAIS serveurs : une entreprise `TEST-…` est créée en production
   (espace concepteurs). Il faut la supprimer ensuite (requêtes de nettoyage dans `supabase/README.md`).

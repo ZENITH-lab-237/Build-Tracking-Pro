@@ -5,6 +5,7 @@
 
 import * as store from '../store.js';
 import * as auth from '../auth.js';
+import { creerEtapesTypes } from '../etapes.js';
 import { resumeBudget } from '../metier.js';
 import { icone } from '../icones.js';
 import { formulaire } from '../ui.js';
@@ -94,7 +95,10 @@ async function creerChantier() {
             <label class="champ"><span>Marge prévue (%)</span><input type="number" name="margePrevuePct" min="0" max="100" step="0.5" inputmode="decimal"></label>
           </div>
           <p class="aide">Enregistrées à part : visibles uniquement par la direction générale, la DAF et la comptabilité.</p>
-        </fieldset>` : ''}`,
+        </fieldset>` : ''}
+      <label class="case"><input type="checkbox" name="etapesTypes" checked>
+        <span>Créer les étapes types de construction (installation, terrassement, fondations, gros œuvre, toiture,
+          second œuvre, finitions), modifiables ensuite. L'avancement sera calculé à partir des étapes.</span></label>`,
     valider: (val) => (val.dateFinPrevue < val.dateDebut ? 'La date de fin doit être après la date de début.' : ''),
   });
   if (!v) return;
@@ -112,6 +116,8 @@ async function creerChantier() {
       montantMarche: Number(v.montantMarche || 0), margePrevuePct: Number(v.margePrevuePct || 0),
     }, `Marge enregistrée pour ${v.nom}`);
   }
+  // 3. Les étapes de construction (proposées par défaut)
+  if (v.etapesTypes) await creerEtapesTypes(chantier);
   toast(`Chantier « ${chantier.nom} » créé`);
-  allerA(`#/chantier/${chantier.id}?onglet=infos`);
+  allerA(`#/chantier/${chantier.id}?onglet=${v.etapesTypes ? 'etapes' : 'infos'}`);
 }

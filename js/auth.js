@@ -20,6 +20,7 @@ import * as db from './db.js';
 import { nouvelId } from './utils.js';
 import { codeCourant } from './plateforme.js';
 import * as serveur from './serveur.js';
+import * as deverrouillage from './deverrouillage.js';
 
 /* ------------------------------------------------------------------ */
 /* Rôles                                                               */
@@ -39,6 +40,8 @@ export const ROLES = {
   responsable_achats:   { libelle: 'Responsable des achats', pole: 'Logistique' },
   magasinier:           { libelle: 'Magasinier', pole: 'Logistique' },
   responsable_materiel: { libelle: 'Responsable du matériel', pole: 'Logistique' },
+  commercial:           { libelle: 'Commercial', pole: 'Ventes' },
+  responsable_production: { libelle: 'Responsable de production', pole: 'Ventes' },
   equipe:               { libelle: 'Équipe de chantier', pole: 'Production' },
   developpeur:          { libelle: 'Maintenance (développeurs)', pole: 'Technique' },
   concepteur:           { libelle: 'Concepteur de l\'application', pole: 'Concepteurs' },
@@ -55,7 +58,7 @@ const DROITS = {
   voirTableauBord:    ['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'],
   voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
   voirMarges:         ['dg', 'daf', 'comptable'],             // marges et montant du marché : sensibles
-  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
+  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'responsable_materiel'],
   voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
   exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
   // Chantiers et budget
@@ -64,6 +67,7 @@ const DROITS = {
   modifierBudget:     ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   supprimerBudget:    ['dg'],
   modifierAvancement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier'],
+  planifierEtapes:    ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   saisirDepense:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_materiel'],
   // Achats et stocks
   voirAchatsStocks:   ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse'],
@@ -78,6 +82,20 @@ const DROITS = {
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
   // Administration et maintenance
+  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe', 'commercial', 'responsable_production'],
+  gererDocuments:     ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux'],
+  deposerDocumentsChantier: ['conducteur', 'chef_chantier', 'qhse'],
+  supprimerDocuments: ['dg'],
+  // Ventes des produits de l'entreprise (v0.18) : mêmes identifiants, accès réservé aux personnes compétentes
+  voirVentes:         ['dg', 'daf', 'comptable', 'commercial'],                      // devis, commandes, factures, clients, chiffre d'affaires
+  gererVentes:        ['dg', 'commercial'],                                           // devis, commandes, factures, clients, tarifs, bons de livraison
+  encaisser:          ['dg', 'daf', 'comptable'],                                     // paiements reçus sur une facture
+  reglerVentes:       ['dg'],                                                         // taux de TVA et mentions des factures
+  voirStockProduits:  ['dg', 'daf', 'comptable', 'commercial', 'magasinier', 'responsable_production'], // sans aucun prix
+  gererProduits:      ['dg', 'commercial', 'responsable_production'],                 // catalogue des produits finis
+  saisirProduction:   ['dg', 'magasinier', 'responsable_production'],                 // entrées de produits fabriqués
+  livrer:             ['dg', 'magasinier', 'responsable_production'],                 // confirmer une livraison (sortie du stock)
+  ajusterStockProduits: ['dg', 'responsable_production'],                             // ajustement d'inventaire justifié
   gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
   maintenance:        ['developpeur', 'concepteur'],            // console technique
@@ -328,7 +346,8 @@ export async function connecter(identifiant, motDePasse) {
   const jeton = versBase64(crypto.getRandomValues(new Uint8Array(24)));
   utilisateur = { ...u, tentativesEchouees: 0, bloqueJusqua: null, derniereConnexion: new Date().toISOString(), jetonSession: jeton };
   await db.ecrire('utilisateurs', utilisateur);
-  localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now() }));
+  // connexionMdp : départ des 7 jours pendant lesquels la connexion rapide (PIN, empreinte…) est permise
+  localStorage.setItem(cleSession(), JSON.stringify({ id: u.id, jeton, derniereActivite: Date.now(), connexionMdp: Date.now() }));
   await tracerConnexion(u, true, id);
   // Session serveur (messagerie, comptes partagés), ouverte en arrière-plan pour ne pas
   // ralentir la connexion sur un réseau lent. Sans réseau, on continue sur l'appareil.
@@ -370,6 +389,8 @@ async function compteDesactive() {
 
 /** Déconnexion : on oublie l'utilisateur et on invalide le jeton */
 export async function deconnecter() {
+  if (!utilisateur && verrouille) utilisateur = verrouille; // abandon d'une session verrouillée
+  verrouille = null;
   if (utilisateur) {
     const u = await db.lire('utilisateurs', utilisateur.id);
     if (u) await db.ecrire('utilisateurs', { ...u, jetonSession: null });
@@ -388,9 +409,17 @@ export async function restaurerSession() {
     const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (!session) return null;
     const u = await db.lire('utilisateurs', session.id);
-    const valide = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '')
-      && Date.now() - session.derniereActivite < delaiInactivite(u);
-    if (!valide) { localStorage.removeItem(cleSession()); return null; }
+    const authentique = u && u.actif !== false && u.jetonSession && egal(u.jetonSession, session.jeton || '');
+    // Connexion rapide (v0.12) : au lieu de déconnecter, l'application reste VERROUILLÉE
+    // (PIN, empreinte ou code demandés) si la méthode est active et le mot de passe récent
+    if (authentique && verrouillagePossible(u, session)
+        && (session.verrouille || Date.now() - session.derniereActivite >= delaiInactivite(u))) {
+      localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: true }));
+      verrouille = u;
+      return null;
+    }
+    const valide = authentique && !session.verrouille && Date.now() - session.derniereActivite < delaiInactivite(u);
+    if (!valide) { localStorage.removeItem(cleSession()); if (authentique) await serveur.deconnecter(); return null; }
     const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     if (p?.desactive) { await compteDesactive().catch(() => {}); return null; }
     const dernier = serveur.dernierContact(codeCourant());
@@ -447,8 +476,123 @@ export function surveillerInactivite(surExpiration) {
   setInterval(async () => {
     const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
     if (utilisateur && session && Date.now() - session.derniereActivite > delaiInactivite(utilisateur)) {
-      await deconnecter();
-      surExpiration();
+      // Méthode rapide choisie : verrouillage (PIN, empreinte…) ; sinon déconnexion complète
+      const verrouillee = verrouiller();
+      if (!verrouillee) await deconnecter();
+      surExpiration(verrouillee);
     }
   }, 30 * 1000);
+}
+
+/* ============================================================================================
+ * Connexion rapide : verrouillage et déverrouillage (v0.12, voir deverrouillage.js)
+ * ============================================================================================ */
+
+let verrouille = null; // compte dont la session est verrouillée (en attente du PIN, de l'empreinte…)
+
+/** Verrouillage permis : méthode rapide active et dernière connexion par mot de passe de moins de 7 jours */
+function verrouillagePossible(u, session) {
+  return Boolean(deverrouillage.methodeActive(u)) && session?.connexionMdp
+    && Date.now() - session.connexionMdp < deverrouillage.VALIDITE_MS;
+}
+
+/** Compte verrouillé sur cet appareil (affiché sur l'écran de déverrouillage), ou null */
+export const compteVerrouille = () => verrouille;
+
+/**
+ * Verrouille l'application (inactivité, ou bouton « Verrouiller maintenant ») si la personne a
+ * choisi une méthode rapide. Renvoie false si ce n'est pas possible (il faut alors déconnecter).
+ * Les données et la session serveur restent sur l'appareil ; plus rien n'est affiché.
+ */
+export function verrouiller() {
+  const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
+  if (!utilisateur || !session || !verrouillagePossible(utilisateur, session)) return false;
+  localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: true }));
+  verrouille = utilisateur;
+  utilisateur = null;
+  serveur.suspendre(); // messagerie, appels et temps réel arrêtés jusqu'au déverrouillage
+  return true;
+}
+
+/**
+ * Déverrouille avec la méthode choisie. valeur = le PIN ou le code à 6 chiffres (rien pour l'empreinte).
+ * Renvoie l'utilisateur, ou lance une erreur lisible. Si la méthode est épuisée (trop d'erreurs),
+ * la session est abandonnée : le mot de passe devient obligatoire.
+ */
+export async function deverrouiller(valeur = '') {
+  const u = verrouille;
+  if (!u) throw new Error('Aucune session à déverrouiller.');
+  const methode = deverrouillage.methodeActive(u);
+  let p;
+  try {
+    if (methode === 'pin') await deverrouillage.verifierPin(u.id, valeur);
+    else if (methode === 'biometrie') await deverrouillage.verifierBiometrie(u.id);
+    else if (methode === 'code') {
+      // Code de l'application d'authentification : vérifié par le SERVEUR (réseau nécessaire)
+      if (!navigator.onLine) throw new Error('Sans réseau, le code ne peut pas être vérifié : utilisez le mot de passe.');
+      p = await serveur.restaurer(codeCourant());
+      if (!p || p.desactive) throw new Error('Session expirée sur le serveur : connectez-vous avec le mot de passe.');
+      const facteur = await serveur.facteurConfigure();
+      if (!facteur) throw new Error('Double authentification désactivée : connectez-vous avec le mot de passe.');
+      await serveur.verifierCode(facteur.id, valeur);
+    } else throw new Error('Aucune méthode rapide : connectez-vous avec le mot de passe.');
+  } catch (err) {
+    await tracerConnexion(u, false, u.identifiant);
+    if (err.epuise) await deconnecter();
+    throw err;
+  }
+  // Même règles qu'à la reprise d'une session : compte désactivé, 72 h sans serveur
+  if (p === undefined) p = await serveur.restaurer(codeCourant());
+  if (p?.desactive) { await compteDesactive().catch(() => {}); throw new Error('Ce compte est désactivé. Contactez la direction.'); }
+  const dernier = serveur.dernierContact(codeCourant());
+  if (!p && dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) { await deconnecter(); throw new Error(MESSAGE_72H); }
+  const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');
+  localStorage.setItem(cleSession(), JSON.stringify({ ...session, verrouille: false, derniereActivite: Date.now() }));
+  utilisateur = await db.lire('utilisateurs', u.id) || u;
+  verrouille = null;
+  await tracerConnexion(utilisateur, true, u.identifiant);
+  return utilisateur;
+}
+
+/** Vérifie le mot de passe de la personne connectée (avant d'activer une méthode rapide) */
+export async function verifierMotDePasse(motDePasse) {
+  const u = utilisateur && await db.lire('utilisateurs', utilisateur.id);
+  if (!u?.mdp) return false;
+  return egal(await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations), u.mdp.hash);
+}
+
+/**
+ * Profil relu sur le serveur (v0.15) : le compte local prend le rôle, la fonction et les chantiers
+ * décidés par la direction (ce sont eux qui décident de ce que les écrans montrent).
+ * Renvoie true si quelque chose a changé.
+ */
+export async function appliquerProfilServeur(p) {
+  if (!utilisateur || !p || p.local_id !== utilisateur.id) return false;
+  const chantiers = [...(p.chantiers || [])].sort();
+  const change = p.role !== utilisateur.role || (p.fonction || '') !== (utilisateur.fonction || '')
+    || p.nom !== utilisateur.nom || JSON.stringify(chantiers) !== JSON.stringify([...(utilisateur.chantiers || [])].sort());
+  if (!change) return false;
+  const u = await db.lire('utilisateurs', utilisateur.id) || utilisateur;
+  utilisateur = { ...u, role: p.role, fonction: p.fonction, nom: p.nom, chantiers: p.chantiers || [] };
+  await db.ecrire('utilisateurs', utilisateur);
+  return true;
+}
+
+/** Poste affiché d'une personne : sa fonction, sinon le libellé de son rôle (v0.15) */
+export const posteDe = (u) => (u ? (u.fonction || ROLES[u.role]?.libelle || '') : '');
+
+/**
+ * Auteur enregistré DANS le document (rapport, signalement...) au moment de la saisie (v0.15) :
+ * son nom et son poste restent lisibles sur tous les téléphones, même ceux qui n'ont pas la
+ * liste des comptes, et même si la personne change de poste plus tard.
+ */
+export function signature(u = utilisateur) {
+  return { auteurId: u?.id, auteurNom: u?.nom || '', auteurPoste: posteDe(u) };
+}
+
+/** « Nom — Poste » de l'auteur d'un document (anciens documents : retrouvé dans les comptes) */
+export function auteurDe(doc, utilisateurs = [], champ = 'auteurId') {
+  const u = utilisateurs.find((x) => x.id === doc?.[champ]);
+  if (champ !== 'auteurId') return { nom: u?.nom || '—', poste: posteDe(u) };
+  return { nom: doc?.auteurNom || u?.nom || '—', poste: doc?.auteurPoste || posteDe(u) };
 }

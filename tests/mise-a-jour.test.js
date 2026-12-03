@@ -10,6 +10,7 @@ const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css',
 let racine = ancienne;
 (async () => {
   const ctx = await chromium.launchPersistentContext(path.join(require('os').tmpdir(), 'btp-profil-maj-' + Date.now()), { proxy: { server: process.env.HTTPS_PROXY }, viewport: { width: 390, height: 844 } });
+  await ctx.route(/challenges\.cloudflare\.com/, (r) => r.fulfill({ contentType: 'application/javascript', body: require('fs').readFileSync(require('path').join(__dirname, 'faux-turnstile.js')) })); // anti-robot factice
   await ctx.route('https://zenith-lab-237.github.io/**', (r) => {
     let p = new URL(r.request().url()).pathname.replace('/Build-Tracking-Pro', ''); if (p === '/' || p === '') p = '/index.html';
     const f = path.join(racine, p);

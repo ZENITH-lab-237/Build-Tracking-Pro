@@ -53,6 +53,9 @@ const ILLUSTRATION = `
 export function afficher(conteneur, _params, surConnexion) {
   const ent = entreprise();
   const memorise = localStorage.getItem(cleIdentifiant()) || '';
+  // Identifiant proposé après « Utiliser mon mot de passe » sur l'écran verrouillé (v0.12)
+  const propose = sessionStorage.getItem('btp_identifiant_propose') || '';
+  sessionStorage.removeItem('btp_identifiant_propose');
 
   conteneur.innerHTML = `
     <section class="connexion">
@@ -80,7 +83,7 @@ export function afficher(conteneur, _params, surConnexion) {
             <span>Identifiant</span>
             <span class="champ-icone">${icone('utilisateur', 18)}
               <input name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false"
-                     required value="${esc(memorise)}" placeholder="ex. chef.nkoulou">
+                     required value="${esc(propose || memorise)}" placeholder="ex. chef.nkoulou">
             </span>
           </label>
 
@@ -119,7 +122,7 @@ export function afficher(conteneur, _params, surConnexion) {
   const bouton = conteneur.querySelector('#btn-connexion');
 
   // Si l'identifiant est mémorisé, on place directement le curseur sur le mot de passe
-  (memorise ? champMdp : form.identifiant).focus();
+  (memorise || propose ? champMdp : form.identifiant).focus();
 
   // Afficher / masquer le mot de passe
   const voir = conteneur.querySelector('#voir-mdp');

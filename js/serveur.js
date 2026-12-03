@@ -149,6 +149,21 @@ function noterContact(code) { localStorage.setItem(cleContact(code), String(Date
 /** Date (ms) du dernier contact avec le serveur, ou 0 si jamais */
 export const dernierContact = (code) => Number(localStorage.getItem(cleContact(code)) || 0);
 
+/**
+ * Relit SON profil sur le serveur (rôle, chantiers, fonction) pendant l'utilisation (v0.15) :
+ * la direction peut l'avoir changé depuis un autre téléphone (affectation à un chantier...).
+ */
+export async function rechargerProfil() {
+  if (!estConnecte()) return null;
+  try {
+    const p = await avecDelai(chargerProfil(codeCourant()));
+    if (p) profil = p;
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 /** Reprend la session serveur gardée sur l'appareil (au démarrage) */
 export async function restaurer(code) {
   if (!sb()) return null;
@@ -165,6 +180,17 @@ export async function restaurer(code) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Verrouillage de l'application (connexion rapide, v0.12) : la session serveur reste sur l'appareil
+ * mais n'est plus utilisée (messagerie, appels, temps réel arrêtés) jusqu'au déverrouillage,
+ * qui la reprend avec restaurer().
+ */
+export function suspendre() {
+  connecte = false;
+  profil = null;
+  window.dispatchEvent(new CustomEvent('btp:serveur-deconnecte'));
 }
 
 export async function deconnecter() {

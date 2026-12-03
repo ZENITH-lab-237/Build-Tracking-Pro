@@ -93,3 +93,63 @@ export async function confirmer(message, { titre = 'Confirmation', ok = 'Confirm
 export async function information({ titre, html, ok = 'Compris' }) {
   await formulaire({ titre, html, ok, annuler: false });
 }
+
+/**
+ * Visionneuse de photos plein écran (v0.15) : rapports journaliers, signalements.
+ *   ouvrirPhotos(['data:image/jpeg;base64,...', ...], 0, 'Rapport du 03/12/2026')
+ * Photo suivante / précédente : flèches, clavier ou glisser le doigt. Zoom : deux doigts (zoom du téléphone).
+ * Fermer : bouton, touche Échap ou toucher le fond. Les images doivent déjà être vérifiées (estImageSure).
+ */
+export function ouvrirPhotos(photos, depart = 0, titre = '') {
+  if (!photos?.length) return;
+  let i = Math.min(Math.max(depart, 0), photos.length - 1);
+  const retour = document.activeElement;
+  const v = document.createElement('div');
+  v.className = 'visionneuse';
+  v.setAttribute('role', 'dialog');
+  v.setAttribute('aria-modal', 'true');
+  v.setAttribute('aria-label', titre ? `Photos : ${titre}` : 'Photos');
+  v.innerHTML = `
+    <div class="visionneuse-haut">
+      <span class="visionneuse-titre">${esc(titre)}</span>
+      <span class="visionneuse-compteur" aria-live="polite"></span>
+      <button type="button" class="visionneuse-bouton" data-action="fermer" aria-label="Fermer">${icone('fermer', 22)}</button>
+    </div>
+    <div class="visionneuse-cadre"><img alt=""></div>
+    ${photos.length > 1 ? `
+      <button type="button" class="visionneuse-bouton visionneuse-prec" data-action="prec" aria-label="Photo précédente">${icone('gauche', 26)}</button>
+      <button type="button" class="visionneuse-bouton visionneuse-suiv" data-action="suiv" aria-label="Photo suivante">${icone('droite', 26)}</button>` : ''}`;
+  const img = v.querySelector('img');
+  const compteur = v.querySelector('.visionneuse-compteur');
+  const afficher = () => {
+    img.src = photos[i];
+    img.alt = `Photo ${i + 1} sur ${photos.length}`;
+    compteur.textContent = photos.length > 1 ? `${i + 1} / ${photos.length}` : '';
+  };
+  const aller = (pas) => { i = (i + pas + photos.length) % photos.length; afficher(); };
+  const fermer = () => { document.removeEventListener('keydown', clavier); v.remove(); retour?.focus?.(); };
+  const clavier = (e) => {
+    if (e.key === 'Escape') fermer();
+    else if (e.key === 'ArrowLeft') aller(-1);
+    else if (e.key === 'ArrowRight') aller(1);
+  };
+  v.addEventListener('click', (e) => {
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'fermer' || e.target.classList.contains('visionneuse-cadre')) fermer();
+    else if (action === 'prec') aller(-1);
+    else if (action === 'suiv') aller(1);
+  });
+  // Glisser le doigt (un seul doigt) : photo suivante / précédente
+  let depX = null;
+  v.addEventListener('touchstart', (e) => { depX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  v.addEventListener('touchend', (e) => {
+    if (depX === null || photos.length < 2) return;
+    const dx = e.changedTouches[0].clientX - depX;
+    if (Math.abs(dx) > 50) aller(dx < 0 ? 1 : -1);
+    depX = null;
+  });
+  document.addEventListener('keydown', clavier);
+  document.body.appendChild(v);
+  afficher();
+  v.querySelector('[data-action=fermer]').focus();
+}

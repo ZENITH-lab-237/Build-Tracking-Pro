@@ -13,6 +13,7 @@ const verif = (c, m) => { if (c) ok++; else { ko++; console.log('ÉCHEC :', m); 
 (async () => {
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['microphone'], acceptDownloads: true });
+  await ctx.route(/challenges\.cloudflare\.com/, (r) => r.fulfill({ contentType: 'application/javascript', body: require('fs').readFileSync(require('path').join(__dirname, 'faux-turnstile.js')) })); // anti-robot factice
   await ctx.route(/supabase\.co/, (route) => route.abort()); // test du MODE LOCAL : pas de serveur
   await ctx.route('https://btp.test/**', (route) => {
     let p = new URL(route.request().url()).pathname; if (p === '/') p = '/index.html';

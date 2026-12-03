@@ -40,16 +40,17 @@ export async function afficher(conteneur) {
   const signalements = await store.lister('signalements', (s) => s.statut === 'ouvert' && auth.estMembre(s.chantierId));
   const totalMarche = marges.reduce((t, m) => t + Number(m.montantMarche || 0), 0);
 
-  // Le message principal du tableau de bord (la "une")
-  const titre = derapages.length
-    ? `${derapages.length} chantier${derapages.length > 1 ? 's' : ''} sur ${chantiers.length} dépense${derapages.length > 1 ? 'nt' : ''} plus vite qu'il${derapages.length > 1 ? 's' : ''} n'avance${derapages.length > 1 ? 'nt' : ''}`
-    : 'Tous les chantiers avancent au rythme de leurs dépenses';
+  // Le bandeau du haut (la « une ») : interprétation fidèle et concise des données générales (v0.16).
+  // Le titre reprend le fait le plus important, dans cet ordre : alertes critiques, dérapages,
+  // étapes en retard, puis la situation normale. Les lignes dessous résument les chiffres clés.
+  const { titre, constats, ton: tonUne } = interpreter({ lignes, chantiers, derapages, alertes, demandesAttente, montantAttente, signalements, totalPrevu, totalReel });
 
   conteneur.innerHTML = `
-    <section class="une">
+    <section class="une une-${tonUne}">
       <div>
-        <p class="surtitre">Situation au ${dateFr(aujourdhui())}</p>
+        <p class="surtitre">Situation au ${dateFr(aujourdhui())} · ${chantiers.length} chantier${chantiers.length > 1 ? 's' : ''}</p>
         <h2>${esc(titre)}</h2>
+        ${constats.length ? `<ul class="une-constats">${constats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
       </div>
       ${auth.peut('exporter') ? `<button class="btn btn-secondaire" id="btn-export" type="button">${icone('telecharger', 18)}Exporter</button>` : ''}
     </section>
@@ -128,7 +129,8 @@ export async function afficher(conteneur) {
       <section>
         <h3 class="section-titre">Alertes <span class="compteur-titre">${alertes.length}</span></h3>
         ${alertes.length ? `
-          <ul class="liste-alertes">
+          <!-- La liste défile seule (la page ne s'allonge pas) ; les plus graves en premier -->
+          <ul class="liste-alertes liste-alertes-defilante" tabindex="0" aria-label="Alertes (faire défiler)">
             ${alertes.map((a) => `<li class="alerte alerte-${a.niveau}"><a href="${esc(a.lien)}">${icone(a.icone, 18)}<span>${esc(a.texte)}</span></a></li>`).join('')}
           </ul>` : etatVide('ok', 'Aucune alerte', 'Tous les indicateurs sont au vert.')}
       </section>
@@ -151,4 +153,50 @@ export async function afficher(conteneur) {
     }
     exporterCsv('tableau_de_bord.csv', colonnes, lignes);
   });
+}
+
+/** Pluriel simple : pl(2, 'chantier') -> « 2 chantiers » */
+const pl = (n, mot, motPluriel = `${mot}s`) => `${n} ${n > 1 ? motPluriel : mot}`;
+
+/**
+ * Interprétation des données générales pour le bandeau du haut (v0.16).
+ * Renvoie { titre, constats: [phrases courtes], ton: 'critique' | 'attention' | 'ok' }.
+ * Uniquement des faits tirés des chiffres affichés : aucune recommandation.
+ */
+export function interpreter({ lignes, chantiers, derapages, alertes, demandesAttente, montantAttente, signalements, totalPrevu, totalReel }) {
+  const enCours = lignes.filter((l) => l.chantier.statut === 'en_cours' || l.chantier.statut === 'preparation');
+  const critiques = alertes.filter((a) => a.niveau === 'critique');
+  const retards = alertes.filter((a) => a.type === 'etape_retard');
+  const urgents = signalements.filter((s) => s.urgence === 'urgent');
+  // Avancement moyen pondéré par le budget des chantiers en cours
+  const poids = enCours.reduce((t, l) => t + l.budget.prevu, 0);
+  const avancementMoyen = poids ? Math.round(enCours.reduce((t, l) => t + (l.chantier.avancement || 0) * l.budget.prevu, 0) / poids) : null;
+  const pctDepense = totalPrevu ? Math.round((totalReel / totalPrevu) * 100) : 0;
+
+  let titre; let ton = 'ok';
+  if (!chantiers.length) {
+    titre = 'Aucun chantier pour l\'instant';
+  } else if (critiques.length) {
+    ton = 'critique';
+    titre = `${pl(critiques.length, 'alerte critique', 'alertes critiques')}${derapages.length ? ` · ${pl(derapages.length, 'chantier en dérapage', 'chantiers en dérapage')}` : ''}`;
+  } else if (derapages.length) {
+    ton = 'attention';
+    titre = `${derapages.length} chantier${derapages.length > 1 ? 's' : ''} sur ${chantiers.length} dépense${derapages.length > 1 ? 'nt' : ''} plus vite qu'il${derapages.length > 1 ? 's' : ''} n'avance${derapages.length > 1 ? 'nt' : ''}`;
+  } else if (retards.length) {
+    ton = 'attention';
+    titre = `${pl(retards.length, 'étape de construction en retard', 'étapes de construction en retard')}`;
+  } else {
+    titre = 'Les chantiers avancent au rythme de leurs dépenses';
+  }
+
+  const constats = [];
+  if (critiques.length) constats.push(critiques[0].texte);
+  if (totalPrevu) {
+    constats.push(`Dépensé : ${fcfaCourt(totalReel)} sur ${fcfaCourt(totalPrevu)} (${pctDepense} %)${avancementMoyen !== null ? ` · avancement moyen des chantiers en cours : ${avancementMoyen} %` : ''}`);
+  }
+  if (derapages.length) constats.push(`Le plus fort écart : ${derapages.sort((a, b) => b.ecart - a.ecart)[0].chantier.nom} (+${derapages[0].ecart} pts)`);
+  if (retards.length && (critiques.length || derapages.length)) constats.push(pl(retards.length, 'étape en retard', 'étapes en retard'));
+  if (demandesAttente.length) constats.push(`${pl(demandesAttente.length, 'achat à valider', 'achats à valider')} (${fcfaCourt(montantAttente)})`);
+  if (signalements.length) constats.push(`${pl(signalements.length, 'signalement ouvert', 'signalements ouverts')}${urgents.length ? `, dont ${urgents.length} urgent${urgents.length > 1 ? 's' : ''}` : ''}`);
+  return { titre, constats: constats.slice(0, 5), ton };
 }

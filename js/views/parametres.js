@@ -17,6 +17,7 @@ import { rafraichir, allerA, entreesMenu, appliquerTheme, changerEntreprise } fr
 import { codeCourant } from '../plateforme.js';
 import { confirmer } from '../ui.js';
 import * as serveur from '../serveur.js';
+import * as rapide from '../deverrouillage.js';
 
 export async function afficher(conteneur) {
   const u = auth.utilisateurCourant();
@@ -36,6 +37,8 @@ export async function afficher(conteneur) {
       <div class="profil-actions">
         <button class="btn btn-secondaire" id="btn-mdp" type="button">${icone('cle', 18)}Changer mon mot de passe</button>
         <button class="btn btn-danger-doux" id="btn-deconnexion" type="button">${icone('sortie', 18)}Se déconnecter</button>
+        ${rapide.methodeActive(u) ? `<button class="btn btn-fantome" id="btn-deconnexion-complete" type="button"
+          title="Le mot de passe sera redemandé et les données retirées de ce téléphone">${icone('cadenas', 18)}Déconnexion complète</button>` : ''}
         <button class="btn btn-fantome" id="btn-changer-entreprise" type="button">${icone('entreprise', 18)}Changer d'entreprise</button>
       </div>
     </section>
@@ -59,6 +62,26 @@ export async function afficher(conteneur) {
             : serveur.doubleAuthActivee()
               ? `<button class="btn btn-secondaire btn-petit" id="btn-mfa-off" type="button">${icone('cadenas', 16)}Désactiver</button>`
               : `<button class="btn btn-primaire btn-petit" id="btn-mfa-on" type="button">${icone('bouclier', 16)}Activer la double authentification</button>`}
+        </section>
+
+        <section class="carte" id="carte-rapide">
+          <h3>${icone('cle', 18)} Connexion rapide sur cet appareil</h3>
+          ${rapide.permise(u) ? `
+            <p class="aide">Après une connexion avec votre mot de passe, choisissez comment rouvrir l'application sur CE téléphone.
+              Elle se verrouille après 30 minutes sans activité. Le mot de passe reste toujours possible et est redemandé
+              au moins tous les 7 jours et après « Se déconnecter ».</p>
+            <div class="choix-methodes" role="radiogroup" aria-label="Méthode de connexion rapide">
+              ${Object.entries(rapide.METHODES).map(([v, t]) => `
+                <label class="case"><input type="radio" name="methode-rapide" value="${v}" ${(rapide.methodeActive(u) || 'mdp') === v ? 'checked' : ''}
+                  ${v === 'code' && !serveur.doubleAuthActivee() ? 'disabled' : ''}>
+                  <span>${t}${v === 'code' && !serveur.doubleAuthActivee() ? ' <small>(activez d\'abord la double authentification)</small>' : ''}
+                  ${v === 'biometrie' ? '<small class="info-biometrie"></small>' : ''}</span></label>`).join('')}
+            </div>
+            <div class="actions-ligne">
+              <button class="btn btn-primaire btn-petit" id="btn-methode-rapide" type="button">${icone('valider', 16)}Enregistrer mon choix</button>
+              ${rapide.methodeActive(u) ? `<button class="btn btn-secondaire btn-petit" id="btn-verrouiller" type="button">${icone('cadenas', 16)}Verrouiller maintenant</button>` : ''}
+            </div>`
+          : '<p class="aide">Compte technique : connexion uniquement avec le mot de passe et le code de double authentification.</p>'}
         </section>
 
         <section class="carte">
@@ -91,7 +114,20 @@ export async function afficher(conteneur) {
     </div>
   `;
 
+  // Connexion rapide choisie (PIN, empreinte, code) : « Se déconnecter » VERROUILLE l'application ; à la
+  // reconnexion, la méthode choisie suffit (dans la limite des 7 jours depuis le dernier mot de passe).
+  // « Déconnexion complète » : mot de passe redemandé et données retirées du téléphone (comme avant).
   conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
+    if (rapide.methodeActive(u) && auth.verrouiller()) {
+      toast(`Déconnecté. Pour revenir : ${rapide.METHODES[rapide.methodeActive(u)].toLowerCase()}.`, 'info');
+      location.hash = '#/';
+      return rafraichir();
+    }
+    await deconnexionComplete();
+  });
+  conteneur.querySelector('#btn-deconnexion-complete')?.addEventListener('click', () => deconnexionComplete());
+
+  async function deconnexionComplete() {
     // Audit A6 : à la déconnexion, les données de l'entreprise sont effacées de ce téléphone
     // (elles sont sur le serveur et reviendront à la prochaine connexion en ligne).
     // On ne le fait QUE si tout a été envoyé au serveur : aucune saisie ne doit être perdue.
@@ -107,12 +143,62 @@ export async function afficher(conteneur) {
     }
     location.hash = '#/';
     location.reload();
-  });
+  }
 
   conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
     if (!await confirmer('Se déconnecter et saisir le code d\'une autre entreprise ? Les données de chaque entreprise restent séparées et conservées sur cet appareil.', { ok: 'Changer d\'entreprise' })) return;
     await changerEntreprise();
   });
+
+  /* ---------- Connexion rapide : PIN, empreinte / visage, code de l'application (v0.12) ---------- */
+  if (rapide.permise(u)) {
+    rapide.biometrieDisponible().then((ok) => {
+      if (ok) return;
+      const radio = conteneur.querySelector('input[name=methode-rapide][value=biometrie]');
+      if (radio) { radio.disabled = true; conteneur.querySelector('.info-biometrie').textContent = ' (non disponible sur ce téléphone ou ce navigateur)'; }
+    });
+    const champMdp = '<label class="champ"><span>Votre mot de passe actuel</span><input type="password" name="mdp" autocomplete="current-password" required></label>';
+    const mdpOk = async (v) => (await auth.verifierMotDePasse(v.mdp) ? '' : 'Mot de passe incorrect.');
+    conteneur.querySelector('#btn-methode-rapide').addEventListener('click', async () => {
+      const choix = conteneur.querySelector('input[name=methode-rapide]:checked')?.value || 'mdp';
+      if (choix === (rapide.methodeActive(u) || 'mdp') && choix !== 'pin') { toast('Aucun changement'); return; }
+      if (choix === 'mdp') {
+        rapide.effacer(u.id);
+        toast('Connexion rapide désactivée : le mot de passe sera demandé.', 'info');
+        return rafraichir();
+      }
+      if (choix === 'pin') {
+        const ok = await formulaire({
+          titre: 'Choisir un code PIN', ok: 'Activer le PIN',
+          html: `${champMdp}
+            <label class="champ"><span>Nouveau code PIN (4 à 6 chiffres)</span><input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" required></label>
+            <label class="champ"><span>Confirmer le code PIN</span><input type="password" name="pin2" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" required></label>
+            <p class="aide">Évitez 0000, 1234, votre année de naissance… Après 5 erreurs, le PIN est désactivé.</p>`,
+          valider: async (v) => {
+            const probleme = await mdpOk(v); if (probleme) return probleme;
+            if (v.pin !== v.pin2) return 'Les deux codes PIN ne sont pas identiques.';
+            try { await rapide.activerPin(u.id, v.pin); return ''; } catch (err) { return err.message; }
+          },
+        });
+        if (ok) { toast('Code PIN activé sur cet appareil'); rafraichir(); }
+        return;
+      }
+      // Empreinte / visage et code de l'application : confirmation du mot de passe d'abord
+      const ok = await formulaire({ titre: choix === 'biometrie' ? 'Activer l\'empreinte ou le visage' : 'Activer le code de l\'application', ok: 'Continuer', html: champMdp, valider: mdpOk });
+      if (!ok) return;
+      if (choix === 'code') {
+        rapide.activerCode(u.id);
+        toast('Code de l\'application d\'authentification activé pour rouvrir l\'application');
+        return rafraichir();
+      }
+      // Le téléphone demande l'empreinte juste après ce clic (geste de la personne obligatoire)
+      if (!await confirmer('Votre téléphone va vous demander votre empreinte ou votre visage pour l\'associer à l\'application.', { ok: 'Configurer' })) return;
+      try { await rapide.activerBiometrie(u); toast('Empreinte / visage activé sur cet appareil'); rafraichir(); } catch (err) { toast(err.message, 'erreur'); }
+    });
+    conteneur.querySelector('#btn-verrouiller')?.addEventListener('click', () => {
+      if (auth.verrouiller()) { location.hash = '#/'; rafraichir(); }
+    });
+  }
 
   /* ---------- Double authentification au choix (comptes non techniques) ---------- */
   conteneur.querySelector('#btn-mfa-on')?.addEventListener('click', () => allerA('#/parametres/double-auth'));

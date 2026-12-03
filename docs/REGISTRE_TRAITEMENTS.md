@@ -17,11 +17,14 @@ accès au contenu) ; GitHub (code de l'application, sans données de clients).
 | Rapports journaliers | Employés | Effectifs, travaux, photos de chantier (peuvent montrer des personnes) | Suivi de chantier | Durée du chantier + garanties (10 ans proposés pour la décennale) | Équipe du chantier, direction |
 | Journal d'audit | Employés | Qui a fait quoi, quand | Sécurité, preuve | 1 an minimum (proposé 5 ans) | DG, DAF, concepteurs |
 | Journal de sécurité | Concepteurs | Connexions, adresse IP, appareil | Sécurité | 1 an | Concepteurs |
+| Assistant IA (v0.13) | Employés | Question posée, rôle, résumé CHIFFRÉ des chantiers visibles par la personne (sans noms ni téléphones) ; comptage des jetons et du coût (sans le texte) | Aide à l'utilisation, explication des chiffres | Questions : non conservées par l'application (mémoire du téléphone) ; chez le sous-traitant d'IA (Cloudflare Workers AI ; Anthropic si Claude est activé), selon ses conditions ; comptage : 24 mois | La personne ; concepteurs (comptage seulement) |
 
 **Droits des personnes** (accès, rectification, suppression) : demande au DG de l'entreprise, qui peut
 exporter ou corriger les données ; les concepteurs l'aident par un accès support.
 
-**Transferts hors du Cameroun** : hébergement en France (Union européenne). **À valider** : autorisation
+**Transferts hors du Cameroun** : hébergement en France (Union européenne). Sous-traitants : Supabase (base, Paris),
+Cloudflare (anti-robot, relais d'appel, sauvegardes R2 en UE, assistant IA), Anthropic (assistant IA, si
+activé plus tard, États-Unis). **À valider** : autorisation
 ou déclaration préalable éventuelle auprès de l'autorité de protection des données.
 
 **Mesures de sécurité** : voir `docs/SECURITE.md`.

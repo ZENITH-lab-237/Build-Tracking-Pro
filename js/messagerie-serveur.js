@@ -12,9 +12,14 @@
  *
  * Hors ligne : un message écrit sans réseau est gardé sur l'appareil (collection "messages",
  * marqué enAttenteServeur) et envoyé automatiquement au retour du réseau.
+ *
+ * Version 0.19 (« comme WhatsApp ») : chiffrement de bout en bout (js/e2e.js), réponses citées,
+ * réactions, modification (15 min), suppression pour tous (48 h), transfert, épinglage,
+ * accusés « distribué » (✓✓ gris) et « lu » (✓✓ bleu).
  */
 
-import { sb, estConnecte } from './serveur.js';
+import { sb, estConnecte, monProfil } from './serveur.js';
+import * as e2e from './e2e.js';
 import { codeCourant } from './plateforme.js';
 import * as store from './store.js';
 import { nouvelId } from './utils.js';
@@ -94,18 +99,87 @@ async function lien(p) {
   return data.signedUrl;
 }
 
-/** Envoie les fichiers dans le stockage privé : {entreprise}/{conversation}/{nom unique} */
-async function deposerPieces(conversationId, pieces) {
+/**
+ * Envoie les fichiers dans le stockage privé : {entreprise}/{conversation}/{nom unique}
+ * Avec une clé de message (chiffrement de bout en bout) : le fichier est chiffré AVANT l'envoi,
+ * son nom de stockage est aléatoire et son vrai nom / type partent dans la partie chiffrée (metas).
+ */
+async function deposerPieces(conversationId, pieces, cle = null) {
   const deposees = [];
+  const metas = [];
   for (const p of pieces) {
+    const type = (p.type || 'application/octet-stream').split(';')[0];
+    if (cle) {
+      const { blob, iv } = await e2e.chiffrerFichier(p.blob, cle);
+      const chemin = `${codeCourant()}/${conversationId}/${crypto.randomUUID()}.bin`;
+      const { error } = await sb().storage.from('messagerie').upload(chemin, blob, { contentType: 'application/octet-stream', upsert: false });
+      if (error) throw new Error(`Envoi de « ${p.nom} » impossible (${error.message})`);
+      deposees.push({ nom: 'Fichier chiffré', type: 'application/octet-stream', taille: p.taille, genre: p.genre, duree: p.duree || null, chemin });
+      metas.push({ nom: p.nom, type, iv });
+      continue;
+    }
     const nomSur = p.nom.normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
     const chemin = `${codeCourant()}/${conversationId}/${crypto.randomUUID()}-${nomSur}`;
-    const type = (p.type || 'application/octet-stream').split(';')[0];
     const { error } = await sb().storage.from('messagerie').upload(chemin, p.blob, { contentType: type, upsert: false });
     if (error) throw new Error(`Envoi de « ${p.nom} » impossible (${error.message})`);
     deposees.push({ nom: p.nom, type, taille: p.taille, genre: p.genre, duree: p.duree || null, chemin });
+    metas.push({ nom: p.nom, type });
   }
-  return deposees;
+  return { deposees, metas };
+}
+
+/* ------------------------------------------------------------------ */
+/* Chiffrement de bout en bout : déchiffrement des messages reçus       */
+/* ------------------------------------------------------------------ */
+const monUuid = () => monProfil()?.user_id || null;
+const dechiffres = new Map(); // "id|fin du texte chiffré" -> { texte, metas, cle, illisible } (évite de refaire le calcul)
+
+/** Déchiffre un message du serveur (format application) ; sans effet sur un message en clair */
+async function dechiffrerMessage(m) {
+  if (!m.chiffre || m.supprimePourTous) return { ...m, chiffre: false };
+  const cleMemo = `${m.id}|${String(m.texte || '').slice(-32)}`; // le texte chiffré change à chaque modification
+  let r = dechiffres.get(cleMemo);
+  if (!r) {
+    const d = await e2e.dechiffrer(m.texte, m.chiffre, monUuid());
+    r = d.erreur ? { texte: '', metas: [], cle: null, illisible: d.erreur } : { texte: String(d.contenu?.t || ''), metas: d.contenu?.p || [], cle: d.cle, illisible: null };
+    dechiffres.set(cleMemo, r);
+  }
+  return {
+    ...m, texte: r.texte, chiffre: true, illisible: r.illisible, cleMessage: r.cle,
+    pieces: (m.pieces || []).map((p, i) => (r.metas[i] ? { ...p, nom: r.metas[i].nom, type: r.metas[i].type, iv: r.metas[i].iv, chiffree: true, cle: r.cle } : p)),
+  };
+}
+const dechiffrerListe = (liste) => Promise.all(liste.map(dechiffrerMessage));
+
+/** Fichier chiffré : téléchargé puis déchiffré sur l'appareil (le serveur n'a que des octets illisibles) */
+export async function ouvrirPieceChiffree(p) {
+  const url = p.url || await lien(p);
+  if (!url || !p.cle) throw new Error('Fichier indisponible');
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Téléchargement impossible');
+  return e2e.dechiffrerFichier(await r.arrayBuffer(), p.cle, p.iv, p.type);
+}
+
+/** Participants (uuid) d'une conversation, lus sur le serveur (source sûre pour chiffrer) */
+const participantsServeur = new Map();
+async function participantsDe(conversationId) {
+  if (participantsServeur.has(conversationId)) return participantsServeur.get(conversationId);
+  const { data } = await sb().from('conversations').select('participants').eq('id', conversationId).maybeSingle();
+  const liste = data?.participants || [];
+  participantsServeur.set(conversationId, liste);
+  setTimeout(() => participantsServeur.delete(conversationId), 60_000);
+  return liste;
+}
+
+/** Publie la clé de cet appareil (au démarrage de la messagerie) */
+export const publierCleAppareil = () => e2e.publierCle(monUuid());
+
+/** Code de sécurité d'une conversation directe (à comparer entre les deux téléphones) */
+export async function codeSecurite(autreLocalId) {
+  await chargerProfils();
+  const autre = versUuid(autreLocalId);
+  if (!autre || !monUuid()) throw new Error('Personne inconnue');
+  return e2e.codeSecurite(monUuid(), autre);
 }
 
 /* ------------------------------------------------------------------ */
@@ -152,13 +226,15 @@ export async function obtenirConversation(id) {
 
 /** Mes conversations, avec le dernier message et le nombre de non-lus */
 export async function conversationsDe(u) {
-  if (!estConnecte()) return [...lireCache('conversations', [])];
+  // Le cache garde les aperçus CHIFFRÉS ; ils sont déchiffrés à l'affichage (clé de l'appareil)
+  const dechiffrerApercus = (liste) => Promise.all(liste.map(async (c) => ({ ...c, dernier: c.dernier ? await dechiffrerMessage(c.dernier) : null })));
+  if (!estConnecte()) return dechiffrerApercus(lireCache('conversations', []));
   try {
     const liste = await conversationsDeServeur();
     ecrireCache('conversations', liste);
-    return liste;
+    return dechiffrerApercus(liste);
   } catch {
-    return lireCache('conversations', []);
+    return dechiffrerApercus(lireCache('conversations', []));
   }
 }
 
@@ -170,7 +246,10 @@ async function conversationsDeServeur() {
   const enAttente = await messagesEnAttente();
   return (data || []).map((c) => {
     const attente = enAttente.filter((m) => m.conversationId === c.id).pop();
-    const dernier = attente || (c.dernier_le ? { texte: c.dernier_texte, pieces: c.dernieres_pieces, envoyeLe: c.dernier_le, auteurId: versLocal(c.dernier_auteur) } : null);
+    const dernier = attente || (c.dernier_le ? {
+      id: c.dernier_id, texte: c.dernier_texte, pieces: c.dernieres_pieces, envoyeLe: c.dernier_le, auteurId: versLocal(c.dernier_auteur),
+      chiffre: c.dernier_chiffre, supprimePourTous: c.dernier_supprime,
+    } : null);
     return { ...convertirConversation(c), dernier, nonLus: Number(c.non_lus) || 0 };
   }).sort((x, y) => (y.dernier?.envoyeLe || '').localeCompare(x.dernier?.envoyeLe || '') || (x.nom || '').localeCompare(y.nom || ''));
 }
@@ -181,13 +260,20 @@ async function conversationsDeServeur() {
  */
 export async function messagesDe(conversationId, { limite = 60 } = {}) {
   const attente = async () => (await messagesEnAttente()).filter((m) => m.conversationId === conversationId);
-  if (!estConnecte()) return [...lireCache(`fil_${conversationId}`, []), ...await attente()];
+  const finir = async (liste, plusAnciens = false) => {
+    const resultat = await dechiffrerListe(liste);
+    resultat.plusAnciens = plusAnciens;
+    return resultat;
+  };
+  if (!estConnecte()) return finir([...lireCache(`fil_${conversationId}`, []), ...await attente()]);
   try {
     const liste = await messagesDeServeur(conversationId, limite);
-    ecrireCache(`fil_${conversationId}`, liste.filter((m) => !m.enAttenteServeur).slice(-50));
-    return liste;
+    // Cache hors ligne : messages tels que reçus (chiffrés), sans les liens temporaires
+    ecrireCache(`fil_${conversationId}`, liste.filter((m) => !m.enAttenteServeur).slice(-50)
+      .map((m) => ({ ...m, pieces: (m.pieces || []).map(({ url, ...p }) => p) })));
+    return finir(liste, liste.plusAnciens);
   } catch {
-    return [...lireCache(`fil_${conversationId}`, []), ...await attente()];
+    return finir([...lireCache(`fil_${conversationId}`, []), ...await attente()]);
   }
 }
 
@@ -199,15 +285,31 @@ async function messagesDeServeur(conversationId, limite) {
   const plusAnciens = (recents || []).length > limite; // il reste des messages plus anciens à charger
   const messages = (recents || []).slice(0, limite).reverse();
   const ids = (messages || []).map((m) => m.id);
-  const { data: lectures } = ids.length ? await sb().from('lectures').select('message_id, user_id').in('message_id', ids) : { data: [] };
+  const vide = { data: [] };
+  const [{ data: lectures }, { data: receptions }, { data: reactions }] = ids.length ? await Promise.all([
+    sb().from('lectures').select('message_id, user_id, lu_le').in('message_id', ids),
+    sb().from('receptions').select('message_id, user_id, recu_le').in('message_id', ids),
+    sb().from('reactions').select('message_id, user_id, emoji').in('message_id', ids),
+  ]) : [vide, vide, vide];
+  // Accusé « distribué » : les messages des autres arrivés sur cet appareil
+  const moi = monUuid();
+  const aAccuser = (messages || []).filter((m) => m.auteur_id !== moi
+    && !(receptions || []).some((r) => r.message_id === m.id && r.user_id === moi)).map((m) => ({ message_id: m.id, user_id: moi }));
+  if (moi && aAccuser.length) sb().from('receptions').upsert(aAccuser, { onConflict: 'message_id,user_id', ignoreDuplicates: true }).then(() => {}, () => {});
   // Tous les liens des pièces jointes sont demandés en même temps (et non un par un)
   const liens = await Promise.all((messages || []).map((m) => Promise.all((m.pieces || []).map(lien))));
   const resultat = [];
   for (const [i, m] of (messages || []).entries()) {
     const pieces = (m.pieces || []).map((p, j) => ({ ...p, url: liens[i][j] }));
+    const lus = (lectures || []).filter((l) => l.message_id === m.id);
     resultat.push({
       id: m.id, conversationId: m.conversation_id, auteurId: versLocal(m.auteur_id), texte: m.texte, pieces, envoyeLe: m.envoye_le,
-      luPar: [versLocal(m.auteur_id), ...(lectures || []).filter((l) => l.message_id === m.id).map((l) => versLocal(l.user_id))],
+      luPar: [versLocal(m.auteur_id), ...lus.map((l) => versLocal(l.user_id))],
+      lectures: lus.map((l) => ({ id: versLocal(l.user_id), le: l.lu_le })),
+      recuPar: [...new Set([...(receptions || []).filter((r) => r.message_id === m.id).map((r) => versLocal(r.user_id)), ...lus.map((l) => versLocal(l.user_id))])],
+      reactions: (reactions || []).filter((r) => r.message_id === m.id).map((r) => ({ id: versLocal(r.user_id), emoji: r.emoji })),
+      repondA: m.repond_a, modifieLe: m.modifie_le, supprimePourTous: m.supprime_pour_tous, transfere: m.transfere,
+      chiffre: m.chiffre, epingleLe: m.epingle_le,
     });
   }
   // Messages écrits hors ligne, pas encore partis
@@ -225,20 +327,33 @@ async function messagesEnAttente() {
   return (await store.lister('messages', (m) => m.enAttenteServeur)).sort((a, b) => a.envoyeLe.localeCompare(b.envoyeLe));
 }
 
-async function envoyerAuServeur(conversationId, texte, pieces, clientId, entrepriseCode) {
-  const deposees = await deposerPieces(conversationId, pieces);
+/**
+ * Envoi au serveur. Chiffré de bout en bout quand TOUS les participants ont un appareil équipé
+ * (sinon en clair, comme avant la version 0.19 ; l'écran montre la différence par un cadenas).
+ */
+async function envoyerAuServeur(conversationId, { texte = '', pieces = [], repondA = null, transfere = false }, clientId, entrepriseCode) {
+  const participants = await participantsDe(conversationId);
+  const chiffrer = await e2e.chiffrementPossible(participants);
+  const cle = chiffrer ? await e2e.nouvelleCle() : null;
+  const { deposees, metas } = await deposerPieces(conversationId, pieces, cle);
+  let contenu = { texte: texte.trim().slice(0, 4000), chiffre: null };
+  if (chiffrer) {
+    const c = await e2e.chiffrer({ t: contenu.texte, p: metas }, participants, cle);
+    contenu = { texte: c.texte, chiffre: c.chiffre };
+  }
   const { error } = await sb().from('messages').insert({
-    conversation_id: conversationId, entreprise_code: entrepriseCode || codeCourant(), texte: texte.trim().slice(0, 4000), pieces: deposees, client_id: clientId,
+    conversation_id: conversationId, entreprise_code: entrepriseCode || codeCourant(), texte: contenu.texte, chiffre: contenu.chiffre,
+    pieces: deposees, client_id: clientId, repond_a: repondA && !String(repondA).startsWith('msg_') ? repondA : null, transfere: Boolean(transfere),
   });
   // 23505 = déjà reçu (message renvoyé après une coupure) : rien à faire
   if (error && error.code !== '23505') throw new Error(error.code === '42501' ? 'Vous ne pouvez pas écrire dans cette conversation.' : `Envoi impossible (${error.message})`);
 }
 
-export async function envoyer(conversation, auteur, { texte = '', pieces = [] }) {
+export async function envoyer(conversation, auteur, { texte = '', pieces = [], repondA = null, transfere = false }) {
   const clientId = nouvelId('msg');
   if (estConnecte()) {
     try {
-      await envoyerAuServeur(conversation.id, texte, pieces, clientId, conversation.entrepriseCode);
+      await envoyerAuServeur(conversation.id, { texte, pieces, repondA, transfere }, clientId, conversation.entrepriseCode);
       return;
     } catch (err) {
       if (navigator.onLine) throw err; // vraie erreur (droits, fichier refusé) : on l'affiche
@@ -247,7 +362,7 @@ export async function envoyer(conversation, auteur, { texte = '', pieces = [] })
   // Pas de réseau : le message est gardé sur l'appareil et partira plus tard
   await store.enregistrer('messages', {
     id: clientId, conversationId: conversation.id, entrepriseCode: conversation.entrepriseCode, auteurId: auteur.id, texte: texte.trim(), pieces,
-    envoyeLe: new Date().toISOString(), luPar: [auteur.id], enAttenteServeur: true,
+    repondA, transfere, envoyeLe: new Date().toISOString(), luPar: [auteur.id], enAttenteServeur: true,
   }, '', { tracer: false });
 }
 
@@ -260,7 +375,7 @@ export async function viderFileAttente() {
   try {
     for (const m of await messagesEnAttente()) {
       try {
-        await envoyerAuServeur(m.conversationId, m.texte, m.pieces || [], m.id, m.entrepriseCode);
+        await envoyerAuServeur(m.conversationId, { texte: m.texte, pieces: m.pieces || [], repondA: m.repondA, transfere: m.transfere }, m.id, m.entrepriseCode);
         await store.supprimer('messages', m.id, '', { tracer: false });
         n++;
       } catch { break; } // on réessaiera plus tard, dans l'ordre
@@ -269,6 +384,46 @@ export async function viderFileAttente() {
     envoiEnCours = false;
   }
   return n;
+}
+
+/* ------------------------------------------------------------------ */
+/* Réagir, modifier, supprimer pour tous, épingler                      */
+/* (le serveur vérifie l'auteur, les délais et la participation)        */
+/* ------------------------------------------------------------------ */
+const messageErreur = (error, defaut) => (error?.code === '42501' ? 'Action non autorisée' : error?.message || defaut);
+
+/** Réaction (une par personne et par message) ; emoji null = retirer sa réaction */
+export async function reagir(message, emoji) {
+  const moi = monUuid();
+  const r = emoji
+    ? await sb().from('reactions').upsert({ message_id: message.id, user_id: moi, emoji }, { onConflict: 'message_id,user_id' })
+    : await sb().from('reactions').delete().eq('message_id', message.id).eq('user_id', moi);
+  if (r.error) throw new Error(messageErreur(r.error, 'Réaction impossible'));
+}
+
+/** Modifier son message (15 minutes) : un message chiffré est re-chiffré avec la même clé */
+export async function modifier(message, texte) {
+  let p = { p_id: message.id, p_texte: texte.trim().slice(0, 4000), p_chiffre: null };
+  if (message.chiffre) {
+    if (!message.cleMessage) throw new Error('Message illisible sur cet appareil');
+    const metas = (message.pieces || []).map((x) => ({ nom: x.nom, type: x.type, iv: x.iv }));
+    const c = await e2e.chiffrer({ t: p.p_texte, p: metas }, await participantsDe(message.conversationId), message.cleMessage);
+    p = { ...p, p_texte: c.texte, p_chiffre: c.chiffre };
+  }
+  const { error } = await sb().rpc('modifier_message', p);
+  if (error) throw new Error(messageErreur(error, 'Modification impossible'));
+}
+
+/** Supprimer pour tout le monde (48 heures) : contenu effacé du serveur, fichiers retirés du stockage */
+export async function supprimerPourTous(message) {
+  const { data: chemins, error } = await sb().rpc('supprimer_message_pour_tous', { p_id: message.id });
+  if (error) throw new Error(messageErreur(error, 'Suppression impossible'));
+  if (chemins?.length) await sb().storage.from('messagerie').remove(chemins).catch(() => {});
+}
+
+export async function epingler(message, epingle) {
+  const { error } = await sb().rpc('epingler_message', { p_id: message.id, p_epingle: Boolean(epingle) });
+  if (error) throw new Error(messageErreur(error, 'Épinglage impossible'));
 }
 
 /* ------------------------------------------------------------------ */
@@ -306,8 +461,19 @@ let rappelPresence = null;
 export function ecouter(rappel) {
   if (canalTempsReel || !sb()) return;
   canalTempsReel = sb().channel(`messagerie-${codeCourant()}`)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (e) => rappel({ conversationId: e.new?.conversation_id }))
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (e) => {
+      // Accusé « distribué » dès l'arrivée sur l'appareil (✓✓ gris chez l'expéditeur)
+      const moi = monUuid();
+      if (moi && e.new?.id && e.new.auteur_id !== moi) {
+        sb().from('receptions').upsert({ message_id: e.new.id, user_id: moi }, { onConflict: 'message_id,user_id', ignoreDuplicates: true }).then(() => {}, () => {});
+      }
+      rappel({ conversationId: e.new?.conversation_id });
+    })
+    // Modification, suppression pour tous, épinglage
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (e) => rappel({ conversationId: e.new?.conversation_id, change: true }))
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'lectures' }, () => rappel({ lu: true }))
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'receptions' }, () => rappel({ lu: true }))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, () => rappel({ lu: true }))
     .subscribe();
 }
 
@@ -356,5 +522,7 @@ export function arreterEcoute() {
   if (canalPresence) { sb().removeChannel(canalPresence); canalPresence = null; }
   enLigne.clear();
   saisies.clear();
+  dechiffres.clear();
+  participantsServeur.clear();
   profils = [];
 }

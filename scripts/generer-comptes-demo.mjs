@@ -13,10 +13,13 @@
  *
  * Relancer ce script change TOUS les mots de passe (les anciens ne marchent plus
  * après réinitialisation des données de démo dans l'application).
+ *
+ * Option --ajouter : garde les comptes et mots de passe existants et crée SEULEMENT les comptes
+ * nouveaux de la liste (ex. commercial et responsable de production, version 0.18).
  */
 
 import { randomBytes, randomInt, pbkdf2Sync } from 'node:crypto';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 
 // Peut être inférieur à js/auth.js (ITERATIONS_PBKDF2) : l'application recalcule l'empreinte à la 1re connexion
 const ITERATIONS = 100_000;
@@ -41,6 +44,9 @@ const COMPTES = [
   { id: 'u_ach',   identifiant: 'achats',           nom: 'Rodrigue Kamga',    fonction: 'Responsable des achats',              role: 'responsable_achats', chantiers: [] },
   { id: 'u_mag',   identifiant: 'magasin',          nom: 'Thierry Owona',     fonction: 'Magasinier',                          role: 'magasinier',         chantiers: ['ch_1', 'ch_2', 'ch_3'] },
   { id: 'u_mat',   identifiant: 'materiel',         nom: 'Ibrahim Moussa',    fonction: 'Responsable du matériel',             role: 'responsable_materiel', chantiers: ['ch_1', 'ch_2', 'ch_3'] },
+  // Ventes des produits de l'entreprise (v0.18)
+  { id: 'u_com',   identifiant: 'commercial',       nom: 'Nadège Fouda',      fonction: 'Commerciale',                         role: 'commercial',         chantiers: [] },
+  { id: 'u_prod',  identifiant: 'production',       nom: 'Didier Eyenga',     fonction: 'Responsable de production (préfabrication)', role: 'responsable_production', chantiers: [] },
   { id: 'u_qhse',  identifiant: 'qhse',             nom: 'Estelle Njoya',     fonction: 'Responsable QHSE',                    role: 'qhse',               chantiers: [] },
   // Équipes de chantier : accès très limité (leur chantier, rapports, signalements ; aucun montant)
   { id: 'u_eq1',   identifiant: 'equipe.mvondo',    nom: 'Luc Mvondo',        fonction: 'Chef d\'équipe maçons',               role: 'equipe',             chantiers: ['ch_1'] },
@@ -63,9 +69,17 @@ function motDePasse(longueur = 12) {
   return car.join('');
 }
 
-const publics = [];
-const prives = [];
+const ajouter = process.argv.includes('--ajouter');
+let publics = [];
+let prives = [];
+if (ajouter && existsSync('prive/identifiants-demo.json')) {
+  const texte = readFileSync('js/comptes-demo.js', 'utf8');
+  publics = JSON.parse(texte.slice(texte.indexOf('['), texte.lastIndexOf(']') + 1));
+  prives = JSON.parse(readFileSync('prive/identifiants-demo.json', 'utf8')).comptes;
+}
+const existants = new Set(publics.map((c) => c.id));
 for (const { longueur, ...compte } of COMPTES) {
+  if (existants.has(compte.id)) continue;
   const mdp = motDePasse(longueur || 12);
   const sel = randomBytes(16);
   const hash = pbkdf2Sync(mdp, sel, ITERATIONS, 32, 'sha256');

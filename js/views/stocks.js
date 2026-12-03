@@ -160,6 +160,7 @@ export async function afficher(conteneur, { query }) {
 /* ------------------------------------------------------------------ */
 function catalogue(conteneur, articles, entete) {
   const gerer = auth.peut('gererArticles');
+  const voirMontants = auth.peut('voirBudget'); // v0.15 : pas de prix pour le magasinier (gestion du stock seulement)
   conteneur.innerHTML = `
     ${entete}
     <div class="barre-outils">
@@ -168,14 +169,14 @@ function catalogue(conteneur, articles, entete) {
     </div>
     <div class="carte defilement">
       <table class="tableau">
-        <thead><tr><th>Article</th><th>Unité</th><th class="num">Seuil d'alerte</th><th class="num">Prix de référence</th><th>État</th>${gerer ? '<th></th>' : ''}</tr></thead>
+        <thead><tr><th>Article</th><th>Unité</th><th class="num">Seuil d'alerte</th>${voirMontants ? '<th class="num">Prix de référence</th>' : ''}<th>État</th>${gerer ? '<th></th>' : ''}</tr></thead>
         <tbody>
           ${articles.map((a) => `
             <tr>
               <td><strong>${esc(a.nom)}</strong></td>
               <td>${esc(a.unite)}</td>
               <td class="num">${nombre(a.seuilAlerte)}</td>
-              <td class="num">${fcfa(a.prixRef)}</td>
+              ${voirMontants ? `<td class="num">${fcfa(a.prixRef)}</td>` : ''}
               <td>${a.actif === false ? pastille('neutre', 'fermer', 'Retiré') : pastille('ok', 'ok', 'Actif')}</td>
               ${gerer ? `<td><button class="btn-icone" data-article="${esc(a.id)}" type="button" aria-label="Modifier ${esc(a.nom)}">${icone('modifier', 18)}</button></td>` : ''}
             </tr>`).join('')}
@@ -194,7 +195,8 @@ function catalogue(conteneur, articles, entete) {
           <label class="champ"><span>Unité</span><input name="unite" required maxlength="20" value="${esc(a?.unite || '')}" placeholder="sac, m³, barre…"></label>
           <label class="champ"><span>Seuil d'alerte</span><input type="number" name="seuilAlerte" required min="0" step="any" value="${a?.seuilAlerte ?? ''}"></label>
         </div>
-        <label class="champ"><span>Prix de référence (FCFA)</span><input type="number" name="prixRef" min="0" step="1" value="${a?.prixRef ?? ''}"></label>
+        ${voirMontants ? `<label class="champ"><span>Prix de référence (FCFA)</span><input type="number" name="prixRef" min="0" step="1" value="${a?.prixRef ?? ''}"></label>`
+          : `<input type="hidden" name="prixRef" value="${a?.prixRef ?? 0}">`}
         ${a ? `<label class="case"><input type="checkbox" name="retire" ${a.actif === false ? 'checked' : ''}><span>Retirer du catalogue (l'historique est conservé)</span></label>` : ''}`,
     });
     if (!v) return;
