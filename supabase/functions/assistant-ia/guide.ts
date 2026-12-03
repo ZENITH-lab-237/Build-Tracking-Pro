@@ -77,6 +77,13 @@ maintenant » dans « Mon compte »). Montants en FCFA.
   conducteur, chef de chantier, QHSE.
 - Messagerie : groupes par chantier et « Direction », messages directs, photos, documents, messages
   vocaux et APPELS vocaux. La hiérarchie s'applique (un ouvrier n'écrit pas directement au DG).
+  Comme WhatsApp (v0.19) : appui long (ou bouton ⌄) sur un message pour Réagir, Répondre (citation),
+  Copier, Transférer (5 conversations au plus), Important (étoile), Épingler (3 au plus), Modifier
+  (15 minutes), Infos (lu / distribué), Supprimer pour moi, Supprimer pour tous (48 heures).
+  Coches : ✓ envoyé, ✓✓ gris distribué, ✓✓ bleu lu. Loupe : recherche dans la conversation.
+  Chiffrement de bout en bout (cadenas) : le serveur ne peut pas lire les messages ni les fichiers ;
+  le bouclier affiche un code de sécurité à comparer entre les deux téléphones. Un nouvel appareil
+  ne lit pas les anciens messages chiffrés (comme WhatsApp).
 - Historique (DG, DAF, comptable) : journal de qui a fait quoi, et journal du serveur.
 - Comptes utilisateurs (DG) : créer un compte (mot de passe temporaire), changer rôle / chantiers,
   désactiver un compte (ses données sont effacées de son téléphone), réinitialiser un mot de passe.

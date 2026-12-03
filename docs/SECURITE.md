@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.15)
+# Sécurité de Build Tracking Pro (état de la version 0.19)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -44,6 +44,15 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
 - v0.15 : le magasinier ne voit plus le budget, les dépenses ni les montants des achats (règle du serveur et
   écrans) ; les droits changés par la direction (affectation à un chantier, rôle) arrivent en temps réel sur le
   téléphone de la personne, qui recharge alors exactement ce qu'elle a le droit de voir (et retire le reste).
+
+- v0.19 : messagerie chiffrée **de bout en bout** (comme WhatsApp) : chaque appareil a sa paire de clés ECDH P-256
+  (clé privée non exportable, jamais envoyée) ; chaque message a sa propre clé AES-256-GCM, emballée pour chaque
+  appareil des participants (HKDF-SHA256) ; les pièces jointes sont chiffrées avec la même clé. Le serveur ne voit
+  que du chiffré. Code de sécurité de 60 chiffres pour vérifier son interlocuteur. Modification 15 min, suppression
+  pour tous 48 h, 3 épingles, 5 appareils par compte : imposés par le serveur. Limites : pas de double ratchet,
+  un nouvel appareil ne lit pas l'ancien historique chiffré, message en clair (signalé) si un participant n'a pas de clé.
+  Comparaison avec WhatsApp, Signal, Teams et les logiciels BTP : `docs/Dossier_technique_Build_Tracking_Pro.pdf`
+  (généré par `scripts/generer-pdf-dossier.py`).
 
 ## 3. Traçabilité
 

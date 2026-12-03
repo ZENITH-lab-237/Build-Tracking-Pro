@@ -31,6 +31,21 @@ import * as distant from './messagerie-serveur.js';
  */
 export const modeServeur = () => sessionOuverte();
 
+/**
+ * Fonctions « comme WhatsApp » (v0.19) : délais imposés aussi par le serveur.
+ *   - modifier son message : 15 minutes ;
+ *   - supprimer pour tout le monde : 48 heures (« supprimer pour moi » : sans limite) ;
+ *   - 3 messages épinglés au plus par conversation ;
+ *   - réactions : une par personne et par message, parmi ces émojis.
+ */
+export const DELAI_MODIFICATION_MIN = 15;
+export const DELAI_SUPPRESSION_H = 48;
+export const MAX_EPINGLES = 3;
+export const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '👏', '✅'];
+export const modifiable = (m) => !m.supprimePourTous && Date.now() - new Date(m.envoyeLe) < DELAI_MODIFICATION_MIN * 60e3;
+export const supprimablePourTous = (m) => !m.supprimePourTous && !(m.pieces || []).some((p) => p.genre === 'appel')
+  && Date.now() - new Date(m.envoyeLe) < DELAI_SUPPRESSION_H * 3600e3;
+
 /** Taille maximale d'une pièce jointe et durée maximale d'un message vocal */
 export const TAILLE_MAX_OCTETS = 10 * 1024 * 1024; // 10 Mo
 export const DUREE_MAX_VOCAL_S = 180;               // 3 minutes
@@ -158,7 +173,7 @@ async function messagesDeLocal(conversationId) {
  *   texte  : texte (facultatif si pièces jointes)
  *   pieces : [{ nom, type, taille, genre: 'image'|'document'|'audio', blob, duree? }]
  */
-async function envoyerLocal(conversation, auteur, { texte = '', pieces = [] }) {
+async function envoyerLocal(conversation, auteur, { texte = '', pieces = [], repondA = null, transfere = false }) {
   const maintenant = new Date().toISOString();
   const message = await store.enregistrer('messages', {
     id: nouvelId('msg'),
@@ -167,6 +182,8 @@ async function envoyerLocal(conversation, auteur, { texte = '', pieces = [] }) {
     auteurId: auteur.id,
     texte: texte.trim().slice(0, 4000),
     pieces,
+    repondA,
+    transfere: Boolean(transfere),
     envoyeLe: maintenant,
     luPar: [auteur.id],
   }, '', { tracer: false });
@@ -190,9 +207,54 @@ async function nombreNonLusLocal(u) {
     && m.auteurId !== u.id && !(m.luPar || []).includes(u.id))).length;
 }
 
+/* ---------- Mode local : mêmes règles que le serveur ---------- */
+async function modifierMessageLocal(id, changement, controle) {
+  const m = await store.obtenir('messages', id);
+  if (!m) throw new Error('Message introuvable');
+  const erreur = controle?.(m);
+  if (erreur) throw new Error(erreur);
+  await store.enregistrer('messages', { ...m, ...changement(m) }, '', { tracer: false });
+  canal?.postMessage({ conversationId: m.conversationId, change: true });
+}
+const reagirLocal = (message, emoji, moi) => modifierMessageLocal(message.id, (m) => ({
+  reactions: [...(m.reactions || []).filter((r) => r.id !== moi.id), ...(emoji ? [{ id: moi.id, emoji }] : [])],
+}), (m) => (m.supprimePourTous ? 'Message supprimé' : EMOJIS.includes(emoji) || emoji === null ? '' : 'Réaction inconnue'));
+const modifierLocal = (message, texte, moi) => modifierMessageLocal(message.id, () => ({ texte: texte.trim().slice(0, 4000), modifieLe: new Date().toISOString() }),
+  (m) => (m.auteurId !== moi.id ? 'Action non autorisée' : !modifiable(m) ? `Un message se modifie dans les ${DELAI_MODIFICATION_MIN} minutes après son envoi` : !texte.trim() ? 'Texte vide' : ''));
+const supprimerPourTousLocal = (message, moi) => modifierMessageLocal(message.id, () => ({
+  texte: '', pieces: [], reactions: [], supprimePourTous: true, epingleLe: null, modifieLe: new Date().toISOString(),
+}), (m) => (m.auteurId !== moi.id ? 'Action non autorisée' : !supprimablePourTous(m) ? `Un message se supprime pour tous dans les ${DELAI_SUPPRESSION_H} heures` : ''));
+async function epinglerLocal(message, epingle) {
+  await modifierMessageLocal(message.id, () => ({ epingleLe: epingle ? new Date().toISOString() : null }), (m) => (m.supprimePourTous ? 'Message supprimé' : ''));
+  if (!epingle) return;
+  const epingles = (await store.lister('messages', (m) => m.conversationId === message.conversationId && m.epingleLe))
+    .sort((a, b) => b.epingleLe.localeCompare(a.epingleLe));
+  for (const m of epingles.slice(MAX_EPINGLES)) await store.enregistrer('messages', { ...m, epingleLe: null }, '', { tracer: false });
+}
+
+/* ---------- « Supprimer pour moi » et messages importants : propres à cet appareil ---------- */
+const clePerso = (nom, u) => `btp_messagerie_${nom}_${u?.id || ''}`;
+const lireListe = (nom, u) => { try { return new Set(JSON.parse(localStorage.getItem(clePerso(nom, u)) || '[]')); } catch { return new Set(); } };
+const ecrireListe = (nom, u, ensemble) => localStorage.setItem(clePerso(nom, u), JSON.stringify([...ensemble].slice(-2000)));
+export const masques = (u) => lireListe('masques', u);
+export function masquerPourMoi(ids, u) {
+  const e = masques(u);
+  [].concat(ids).forEach((id) => e.add(id));
+  ecrireListe('masques', u, e);
+}
+export const importants = (u) => lireListe('importants', u);
+export function basculerImportant(id, u) {
+  const e = importants(u);
+  if (e.has(id)) e.delete(id); else e.add(id);
+  ecrireListe('importants', u, e);
+  return e.has(id);
+}
+
 /** Résumé d'un message pour la liste des conversations */
 export function apercu(m) {
   if (!m) return 'Aucun message';
+  if (m.supprimePourTous) return 'Ce message a été supprimé';
+  if (m.illisible) return 'Message chiffré (illisible sur cet appareil)';
   if (m.texte) return m.texte;
   const p = m.pieces?.[0];
   if (!p) return '';
@@ -229,6 +291,15 @@ export async function envoyer(conversation, auteur, contenu) {
   return envoyerLocal(conversation, auteur, contenu);
 }
 
+/* Actions sur un message : serveur ou appareil selon l'origine du message */
+const surServeur = (m) => modeServeur() && !String(m.id).startsWith('msg_');
+export const reagir = (m, emoji, moi) => (surServeur(m) ? distant.reagir(m, emoji) : reagirLocal(m, emoji, moi));
+export const modifier = (m, texte, moi) => (surServeur(m) ? distant.modifier(m, texte) : modifierLocal(m, texte, moi));
+export const supprimerPourTous = (m, moi) => (surServeur(m) ? distant.supprimerPourTous(m) : supprimerPourTousLocal(m, moi));
+export const epingler = (m, epingle) => (surServeur(m) ? distant.epingler(m, epingle) : epinglerLocal(m, epingle));
+export const codeSecurite = (autreId) => distant.codeSecurite(autreId);
+export const ouvrirPieceChiffree = (p) => distant.ouvrirPieceChiffree(p);
+
 /** Une conversation par son identifiant */
 export async function obtenirConversation(id) {
   if (modeServeur()) {
@@ -246,6 +317,7 @@ export async function utilisateursMessagerie() {
 export function demarrerMessagerieServeur() {
   const brancher = () => {
     if (!modeServeur()) return;
+    distant.publierCleAppareil().catch(() => {}); // chiffrement de bout en bout : clé publique de cet appareil
     distant.ecouter((e) => { rappels.ecran?.({ data: e }); rappels.menu?.({ data: e }); });
     distant.viderFileAttente().then((n) => { if (n) { rappels.ecran?.({ data: {} }); rappels.menu?.({ data: {} }); } });
   };
