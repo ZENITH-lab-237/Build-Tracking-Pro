@@ -37,6 +37,7 @@ maintenant » dans « Mon compte »). Montants en FCFA.
 - Production : directeur technique, directeur des travaux, conducteur de travaux, chef de chantier,
   responsable QHSE, équipe de chantier.
 - Logistique : responsable des achats, magasinier, responsable du matériel.
+- Ventes : commercial, responsable de production (ils ne travaillent pas sur les chantiers).
 - Les chefs de chantier, conducteurs, magasiniers et équipes ne voient que LEURS chantiers.
 - Les marges et le montant du marché ne sont visibles que par le DG, le DAF et le comptable.
 - Le magasinier gère le stock (entrées, sorties, réceptions, articles) mais ne voit ni le budget, ni les
@@ -82,6 +83,21 @@ maintenant » dans « Mon compte »). Montants en FCFA.
   Accès support : le DG accepte ou refuse les demandes d'accès des concepteurs ; l'accès expire seul.
 - Mon compte : changer son mot de passe, double authentification, connexion rapide, synchronisation,
   thème clair / sombre, se déconnecter, changer d'entreprise, version de l'application.
+- Documents (tout le personnel, selon le niveau d'accès de chaque dossier : tous, direction, finances, chantier) :
+  contrats, plans, PV, archives. Gérer (dossiers, envoi, renommer, déplacer, archiver) : DG, DAF, comptable,
+  secrétaire, directeurs ; le conducteur, le chef de chantier et le QHSE déposent dans les dossiers de LEURS
+  chantiers ; seul le DG supprime définitivement. Réseau nécessaire ; un fichier s'ouvre par un lien de 5 minutes.
+- Ventes (produits de l'entreprise : poteaux en béton, buses, pavés...) : mêmes identifiants, accès réservé.
+  Circuit : devis → commande (le client confirme) → bon de livraison → facture → encaissements.
+  Devis, commandes, factures, clients, tarifs, bons de livraison : commercial et DG. Encaissements (espèces,
+  virement, Mobile Money, chèque) : comptable, DAF, DG. Le DAF et le comptable voient tout ; le DG règle le taux
+  de TVA (19,25 % par défaut) et les mentions des factures.
+  Le magasinier et le responsable de production voient les livraisons et le stock des produits finis SANS
+  AUCUN prix ; le magasin confirme la livraison (les produits sortent du stock). Production : responsable de
+  production, magasinier, DG ; ajustement d'inventaire justifié : responsable de production, DG.
+  Les numéros (DEV-, CMD-, BL-, FAC-année-0001) sont donnés par le serveur, sans trou. Une facture émise ne se
+  modifie plus et ne s'annule pas (il faudrait un avoir). Un encaissement ne dépasse pas le reste à payer ;
+  seuls le DG ou le DAF peuvent l'annuler (erreur de saisie). Bouton « Imprimer / PDF » sur chaque pièce.
 - Assistant IA : cet assistant. Il explique les chiffres et l'utilisation ; il ne modifie jamais rien.
 
 ## Problèmes fréquents

@@ -40,6 +40,8 @@ export const ROLES = {
   responsable_achats:   { libelle: 'Responsable des achats', pole: 'Logistique' },
   magasinier:           { libelle: 'Magasinier', pole: 'Logistique' },
   responsable_materiel: { libelle: 'Responsable du matériel', pole: 'Logistique' },
+  commercial:           { libelle: 'Commercial', pole: 'Ventes' },
+  responsable_production: { libelle: 'Responsable de production', pole: 'Ventes' },
   equipe:               { libelle: 'Équipe de chantier', pole: 'Production' },
   developpeur:          { libelle: 'Maintenance (développeurs)', pole: 'Technique' },
   concepteur:           { libelle: 'Concepteur de l\'application', pole: 'Concepteurs' },
@@ -80,10 +82,20 @@ const DROITS = {
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
   // Administration et maintenance
-  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe'],
+  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe', 'commercial', 'responsable_production'],
   gererDocuments:     ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux'],
   deposerDocumentsChantier: ['conducteur', 'chef_chantier', 'qhse'],
   supprimerDocuments: ['dg'],
+  // Ventes des produits de l'entreprise (v0.18) : mêmes identifiants, accès réservé aux personnes compétentes
+  voirVentes:         ['dg', 'daf', 'comptable', 'commercial'],                      // devis, commandes, factures, clients, chiffre d'affaires
+  gererVentes:        ['dg', 'commercial'],                                           // devis, commandes, factures, clients, tarifs, bons de livraison
+  encaisser:          ['dg', 'daf', 'comptable'],                                     // paiements reçus sur une facture
+  reglerVentes:       ['dg'],                                                         // taux de TVA et mentions des factures
+  voirStockProduits:  ['dg', 'daf', 'comptable', 'commercial', 'magasinier', 'responsable_production'], // sans aucun prix
+  gererProduits:      ['dg', 'commercial', 'responsable_production'],                 // catalogue des produits finis
+  saisirProduction:   ['dg', 'magasinier', 'responsable_production'],                 // entrées de produits fabriqués
+  livrer:             ['dg', 'magasinier', 'responsable_production'],                 // confirmer une livraison (sortie du stock)
+  ajusterStockProduits: ['dg', 'responsable_production'],                             // ajustement d'inventaire justifié
   gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
   maintenance:        ['developpeur', 'concepteur'],            // console technique

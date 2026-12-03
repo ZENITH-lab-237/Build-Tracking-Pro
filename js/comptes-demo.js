@@ -353,5 +353,37 @@ export const COMPTES_DEMO = [
       "sel": "8wBr1pJiupIzGpFL/M67ig==",
       "hash": "jYsKupEoq7B9uoZkSiJo8bitcmLE8ZRmlmqVfybelyc="
     }
+  },
+  {
+    "id": "u_com",
+    "identifiant": "commercial",
+    "nom": "Nadège Fouda",
+    "fonction": "Commerciale",
+    "role": "commercial",
+    "chantiers": [],
+    "actif": true,
+    "doitChangerMdp": false,
+    "mdp": {
+      "algo": "PBKDF2-SHA256",
+      "iterations": 100000,
+      "sel": "pXp+uPpnYA0EE3t5s3bfSg==",
+      "hash": "QtM71Gl9PkFAoNgOVMd50/dxvQ7753m5KzoqAFMVZSE="
+    }
+  },
+  {
+    "id": "u_prod",
+    "identifiant": "production",
+    "nom": "Didier Eyenga",
+    "fonction": "Responsable de production (préfabrication)",
+    "role": "responsable_production",
+    "chantiers": [],
+    "actif": true,
+    "doitChangerMdp": false,
+    "mdp": {
+      "algo": "PBKDF2-SHA256",
+      "iterations": 100000,
+      "sel": "18/uUwQ+B+N2o9chOYj4cg==",
+      "hash": "nnpg4+osKIbEZcCCsWF+7ga6H90e2nmgAVEgMqL9Hyw="
+    }
   }
 ];

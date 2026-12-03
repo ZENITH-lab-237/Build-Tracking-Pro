@@ -14,7 +14,7 @@ const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Num
 const txt = (v: unknown, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 
-export type Visibilite = { budget: boolean; marges: boolean; achatsStocks: boolean };
+export type Visibilite = { budget: boolean; marges: boolean; achatsStocks: boolean; ventes?: boolean; stockProduits?: boolean };
 
 export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: true, achatsStocks: true }, aujourdHui = new Date()) {
   const par = (c: string) => docs.filter((d) => d.collection === c).map((d) => d.donnees);
@@ -106,11 +106,38 @@ export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: 
   });
 
   const enCours = resume.filter((c) => c.statut !== 'termine');
+
+  // v0.18 : ventes des produits (seulement si le rôle les voit ; les règles RLS du serveur filtrent déjà)
+  const mois = aujourdHui.toISOString().slice(0, 7);
+  const ventes = voit.ventes ? par('ventes') : [];
+  const encaissements = voit.ventes ? par('encaissements').filter((e) => !e.annule) : [];
+  const factures = ventes.filter((v) => v.statut === 'facturee');
+  const encaisse = (v: Record<string, unknown>) => encaissements.filter((e) => e.venteId === v.id).reduce((s, e) => s + n(e.montant), 0);
+  const resteFacture = (v: Record<string, unknown>) => Math.max(n(v.totalTTC) - encaisse(v), 0);
+  const mvtsProduits = voit.stockProduits ? par('mouvementsProduits') : [];
+  const stockProduits = voit.stockProduits ? par('produits').filter((p) => p.actif !== false).map((p) => {
+    const m = mvtsProduits.filter((x) => x.produitId === p.id);
+    const q = m.reduce((s, x) => s + (['production', 'ajustement_plus'].includes(String(x.type)) ? 1 : -1) * n(x.quantite), 0);
+    return { produit: txt(p.nom, 80), en_stock: q, unite: txt(p.unite, 20), sous_le_seuil: p.seuilAlerte != null && q <= n(p.seuilAlerte) };
+  }) : [];
+  const ventesResume = voit.ventes ? {
+    facture_ht_ce_mois: factures.filter((v) => String(v.dateFacture || '').startsWith(mois)).reduce((s, v) => s + n(v.totalHT), 0),
+    encaisse_ce_mois: encaissements.filter((e) => String(e.date || '').startsWith(mois)).reduce((s, e) => s + n(e.montant), 0),
+    reste_a_encaisser: factures.reduce((s, v) => s + resteFacture(v), 0),
+    factures_en_retard: factures.filter((v) => v.dateEcheance && String(v.dateEcheance) < aujourdHui.toISOString().slice(0, 10) && resteFacture(v) > 0)
+      .map((v) => ({ facture: txt(v.numeroFacture, 20), client: txt(v.clientNom, 80), reste: resteFacture(v), echeance: txt(v.dateEcheance, 10) })).slice(0, 10),
+    devis_en_attente: ventes.filter((v) => v.statut === 'devis').length,
+    commandes_en_cours: ventes.filter((v) => v.statut === 'commande').length,
+  } : null;
+  const livraisonsAFaire = voit.stockProduits ? par('livraisons').filter((l) => l.statut === 'a_livrer').length : 0;
+
   return {
+    ...(ventesResume ? { ventes: ventesResume } : {}),
+    ...(voit.stockProduits ? { stock_produits_finis: stockProduits, bons_de_livraison_a_livrer: livraisonsAFaire } : {}),
     date_du_jour: aujourdHui.toISOString().slice(0, 10),
     nombre_chantiers_visibles: resume.length,
     rubriques_non_visibles_pour_ce_role: [!voit.budget && 'budget et dépenses', !voit.marges && 'marges et montant des marchés',
-      !voit.achatsStocks && 'achats et stock'].filter(Boolean),
+      !voit.achatsStocks && 'achats et stock', !voit.ventes && 'ventes et prix de vente'].filter(Boolean),
     ...(voit.budget ? {
       totaux_chantiers_en_cours: {
         budget_prevu: enCours.reduce((s, c) => s + (c.budget_prevu || 0), 0),

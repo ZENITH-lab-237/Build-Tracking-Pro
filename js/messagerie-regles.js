@@ -27,6 +27,7 @@ export const NIVEAUX = {
   dg: 1,
   daf: 2, directeur_technique: 2, secretaire: 2,
   directeur_travaux: 3, comptable: 3, responsable_achats: 3, qhse: 3, responsable_materiel: 3,
+  commercial: 3, responsable_production: 3,
   conducteur: 4,
   chef_chantier: 5, magasinier: 5,
   equipe: 6,

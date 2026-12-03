@@ -33,10 +33,20 @@ export const DROITS: Record<string, string[]> = {
   rapportJournalier:  ['chef_chantier', 'conducteur', 'directeur_travaux', 'qhse'],
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
-  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe'],
+  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe', 'commercial', 'responsable_production'],
   gererDocuments:     ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux'],
   deposerDocumentsChantier: ['conducteur', 'chef_chantier', 'qhse'],
   supprimerDocuments: ['dg'],
+  // Ventes des produits de l'entreprise (v0.18) : mêmes identifiants, accès réservé aux personnes compétentes
+  voirVentes:         ['dg', 'daf', 'comptable', 'commercial'],                      // devis, commandes, factures, clients, chiffre d'affaires
+  gererVentes:        ['dg', 'commercial'],                                           // devis, commandes, factures, clients, tarifs, bons de livraison
+  encaisser:          ['dg', 'daf', 'comptable'],                                     // paiements reçus sur une facture
+  reglerVentes:       ['dg'],                                                         // taux de TVA et mentions des factures
+  voirStockProduits:  ['dg', 'daf', 'comptable', 'commercial', 'magasinier', 'responsable_production'], // sans aucun prix
+  gererProduits:      ['dg', 'commercial', 'responsable_production'],                 // catalogue des produits finis
+  saisirProduction:   ['dg', 'magasinier', 'responsable_production'],                 // entrées de produits fabriqués
+  livrer:             ['dg', 'magasinier', 'responsable_production'],                 // confirmer une livraison (sortie du stock)
+  ajusterStockProduits: ['dg', 'responsable_production'],                             // ajustement d'inventaire justifié
   gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],
   maintenance:        ['developpeur', 'concepteur'],
@@ -53,6 +63,7 @@ export const LIBELLES_ROLES: Record<string, string> = {
   secretaire: 'Secrétaire de direction', directeur_technique: 'Directeur technique', directeur_travaux: 'Directeur des travaux',
   conducteur: 'Conducteur de travaux', chef_chantier: 'Chef de chantier', qhse: 'Responsable QHSE',
   responsable_achats: 'Responsable des achats', magasinier: 'Magasinier', responsable_materiel: 'Responsable du matériel',
+  commercial: 'Commercial', responsable_production: 'Responsable de production',
   equipe: 'Équipe de chantier', developpeur: 'Maintenance', concepteur: 'Concepteur de l\'application',
 };
 
@@ -73,6 +84,12 @@ const ACTIONS: Record<string, string> = {
   gererDocuments: 'gérer les documents (dossiers, envoi, renommer, déplacer, archiver)',
   deposerDocumentsChantier: 'déposer des documents dans les dossiers de ses chantiers',
   supprimerDocuments: 'supprimer définitivement un document',
+  voirVentes: 'voir les ventes (devis, commandes, factures, clients, chiffre d\'affaires)',
+  gererVentes: 'faire les devis, commandes, factures, bons de livraison, et gérer clients et tarifs',
+  encaisser: 'enregistrer les paiements reçus sur les factures', reglerVentes: 'régler le taux de TVA et les mentions des factures',
+  voirStockProduits: 'voir le stock des produits finis (sans prix)', gererProduits: 'gérer le catalogue des produits finis',
+  saisirProduction: 'saisir la production (entrées de produits fabriqués)', livrer: 'confirmer une livraison aux clients (sortie du stock)',
+  ajusterStockProduits: 'ajuster le stock des produits après inventaire',
   gererComptes: 'gérer les comptes utilisateurs', gererEntreprise: 'modifier le profil de l\'entreprise',
   maintenance: 'utiliser la console de maintenance', gererPlateforme: 'gérer les entreprises clientes',
 };

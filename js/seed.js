@@ -18,7 +18,7 @@ import { COMPTES_DEMO } from './comptes-demo.js';
  * Version des données de démo. À augmenter quand leur structure change :
  * les téléphones qui ont d'anciennes données de démo les rechargent alors automatiquement.
  */
-const VERSION_DEMO = 3; // v3 : démonstration enrichie (4e chantier, une semaine de rapports, circuit d'achat complet)
+const VERSION_DEMO = 4; // v4 : ventes des produits (v0.18)
 
 /** Profil de l'entreprise (modifiable par le compte de maintenance : nom, logo, couleur) */
 export const ENTREPRISE_DEFAUT = {
@@ -230,12 +230,87 @@ export function etapesDemo(listeChantiers = chantiers) {
   return etapes;
 }
 
+/* ------------------------------------------------------------------ */
+/* Ventes des produits de l'entreprise (v0.18) — clients et montants FICTIFS                         */
+/* ------------------------------------------------------------------ */
+const T = (n) => J(n) + 'T09:00:00.000Z';
+const produits = [
+  { id: 'prd_pot9', nom: 'Poteau béton armé 9 m', description: 'Effort en tête 250 daN', unite: 'unité', seuilAlerte: 20, actif: true },
+  { id: 'prd_pot10', nom: 'Poteau béton armé 10 m', description: 'Effort en tête 300 daN', unite: 'unité', seuilAlerte: 20, actif: true },
+  { id: 'prd_pot12', nom: 'Poteau béton armé 12 m', description: 'Effort en tête 400 daN', unite: 'unité', seuilAlerte: 10, actif: true },
+  { id: 'prd_buse', nom: 'Buse béton Ø 800', description: 'Longueur 1 m', unite: 'unité', seuilAlerte: 15, actif: true },
+  { id: 'prd_pave', nom: 'Pavé autobloquant 8 cm', description: '', unite: 'm²', seuilAlerte: 100, actif: true },
+];
+const tarifs = [
+  { id: 'reglages', tauxTVA: 19.25, delaiPaiementJours: 30, validiteDevisJours: 30, mentions: 'Paiement par virement ou Mobile Money. Coordonnées bancaires fictives.' },
+  { id: 'tar_prd_pot9', produitId: 'prd_pot9', prixHT: 145_000 },
+  { id: 'tar_prd_pot10', produitId: 'prd_pot10', prixHT: 175_000 },
+  { id: 'tar_prd_pot12', produitId: 'prd_pot12', prixHT: 260_000 },
+  { id: 'tar_prd_buse', produitId: 'prd_buse', prixHT: 48_000 },
+  { id: 'tar_prd_pave', produitId: 'prd_pave', prixHT: 7_500 },
+];
+const clientsVente = [
+  { id: 'cli_1', nom: 'Société Électrique Alpha (fictive)', telephone: '+237 6XX XX XX 01', adresse: 'Zone industrielle, Douala', niu: 'M0000000000A', rccm: 'RC/DLA/0000/A/000' },
+  { id: 'cli_2', nom: 'Commune de Beta (fictive)', telephone: '+237 6XX XX XX 02', adresse: 'Hôtel de ville, Beta', niu: '', rccm: '' },
+  { id: 'cli_3', nom: 'M. Gamma, particulier (fictif)', telephone: '+237 6XX XX XX 03', adresse: 'Bonamoussadi, Douala', niu: '', rccm: '' },
+];
+/** Vente avec ses totaux (même calcul que js/ventes.js et que le serveur) */
+const vente = (v) => {
+  const brut = v.lignes.reduce((t, l) => t + l.quantite * l.prixHT, 0);
+  const totalHT = Math.round(brut * (1 - (v.remise || 0) / 100));
+  const montantTVA = Math.round(totalHT * 19.25 / 100);
+  return { remise: 0, tauxTVA: 19.25, auteurNom: 'Nadège Fouda', auteurPoste: 'Commerciale', creePar: 'u_com', modifiePar: 'u_com', ...v, totalHT, montantTVA, totalTTC: totalHT + montantTVA };
+};
+const an = new Date().getFullYear();
+const ventes = [
+  vente({ id: 'ven_demo_1', clientId: 'cli_1', clientNom: clientsVente[0].nom, objet: 'Extension réseau basse tension (fictif)', statut: 'facturee',
+    lignes: [{ produitId: 'prd_pot10', designation: 'Poteau béton armé 10 m', unite: 'unité', quantite: 20, prixHT: 175_000 }, { produitId: 'prd_pot12', designation: 'Poteau béton armé 12 m', unite: 'unité', quantite: 5, prixHT: 260_000 }],
+    remise: 5, numeroDevis: `DEV-${an}-0001`, dateDevis: J(-40), validiteJours: 30, numeroCommande: `CMD-${an}-0001`, dateCommande: J(-35),
+    numeroFacture: `FAC-${an}-0001`, dateFacture: J(-20), dateEcheance: J(10), creeLe: T(-40), modifieLe: T(-20) }),
+  vente({ id: 'ven_demo_2', clientId: 'cli_2', clientNom: clientsVente[1].nom, objet: 'Assainissement voirie (fictif)', statut: 'commande',
+    lignes: [{ produitId: 'prd_buse', designation: 'Buse béton Ø 800', unite: 'unité', quantite: 30, prixHT: 48_000 }],
+    numeroDevis: `DEV-${an}-0002`, dateDevis: J(-12), validiteJours: 30, numeroCommande: `CMD-${an}-0002`, dateCommande: J(-6), adresseLivraison: 'Quartier administratif, Beta', creeLe: T(-12), modifieLe: T(-6) }),
+  vente({ id: 'ven_demo_3', clientId: 'cli_3', clientNom: clientsVente[2].nom, objet: 'Cour pavée', statut: 'devis',
+    lignes: [{ produitId: 'prd_pave', designation: 'Pavé autobloquant 8 cm', unite: 'm²', quantite: 120, prixHT: 7_500 }],
+    numeroDevis: `DEV-${an}-0003`, dateDevis: J(-2), validiteJours: 30, creeLe: T(-2), modifieLe: T(-2) }),
+  vente({ id: 'ven_demo_4', clientId: 'cli_1', clientNom: clientsVente[0].nom, objet: 'Remplacement de poteaux (fictif)', statut: 'facturee',
+    lignes: [{ produitId: 'prd_pot9', designation: 'Poteau béton armé 9 m', unite: 'unité', quantite: 8, prixHT: 145_000 }],
+    numeroDevis: `DEV-${an}-0004`, dateDevis: J(-70), validiteJours: 30, numeroCommande: `CMD-${an}-0003`, dateCommande: J(-68),
+    numeroFacture: `FAC-${an}-0002`, dateFacture: J(-60), dateEcheance: J(-30), creeLe: T(-70), modifieLe: T(-60) }),
+];
+const livraisons = [
+  { id: 'liv_demo_1', numero: `BL-${an}-0001`, venteId: 'ven_demo_1', venteNumero: `CMD-${an}-0001`, clientNom: clientsVente[0].nom, adresse: 'Zone industrielle, Douala', statut: 'livree',
+    lignes: [{ produitId: 'prd_pot10', designation: 'Poteau béton armé 10 m', unite: 'unité', quantite: 20 }, { produitId: 'prd_pot12', designation: 'Poteau béton armé 12 m', unite: 'unité', quantite: 5 }],
+    datePrevue: J(-22), dateLivraison: J(-21), receptionnaire: 'Chef de poste (fictif)', livreParNom: 'Thierry Owona', livreParPoste: 'Magasinier', creePar: 'u_com', creeLe: T(-23), modifieLe: T(-21), modifiePar: 'u_mag' },
+  { id: 'liv_demo_2', numero: `BL-${an}-0002`, venteId: 'ven_demo_2', venteNumero: `CMD-${an}-0002`, clientNom: clientsVente[1].nom, adresse: 'Quartier administratif, Beta', statut: 'a_livrer',
+    lignes: [{ produitId: 'prd_buse', designation: 'Buse béton Ø 800', unite: 'unité', quantite: 15 }], datePrevue: J(0), creePar: 'u_com', creeLe: T(-1), modifieLe: T(-1), modifiePar: 'u_com' },
+  { id: 'liv_demo_3', numero: `BL-${an}-0003`, venteId: 'ven_demo_4', venteNumero: `CMD-${an}-0003`, clientNom: clientsVente[0].nom, adresse: '', statut: 'livree',
+    lignes: [{ produitId: 'prd_pot9', designation: 'Poteau béton armé 9 m', unite: 'unité', quantite: 8 }], datePrevue: J(-62), dateLivraison: J(-62), receptionnaire: 'Magasin client (fictif)', livreParNom: 'Thierry Owona', livreParPoste: 'Magasinier', creePar: 'u_com', creeLe: T(-63), modifieLe: T(-62), modifiePar: 'u_mag' },
+];
+const mvp = (id, produitId, type, quantite, jour, extra = {}) => ({ id, produitId, type, quantite, date: J(jour), creePar: 'u_prod', creeLe: T(jour), modifieLe: T(jour), modifiePar: 'u_prod', auteurNom: 'Didier Eyenga', ...extra });
+const mouvementsProduits = [
+  mvp('mvp_1', 'prd_pot9', 'production', 40, -90, { lot: 'L-01' }), mvp('mvp_2', 'prd_pot10', 'production', 60, -80, { lot: 'L-02' }),
+  mvp('mvp_3', 'prd_pot12', 'production', 18, -75, { lot: 'L-03' }), mvp('mvp_4', 'prd_buse', 'production', 25, -30, { lot: 'L-04' }),
+  mvp('mvp_5', 'prd_pave', 'production', 400, -15, { lot: 'L-05' }),
+  mvp('mvp_6', 'prd_pot9', 'sortie', 8, -62, { livraisonId: 'liv_demo_3', commentaire: `BL-${an}-0003`, auteurNom: 'Thierry Owona', creePar: 'u_mag' }),
+  mvp('mvp_7', 'prd_pot10', 'sortie', 20, -21, { livraisonId: 'liv_demo_1', commentaire: `BL-${an}-0001`, auteurNom: 'Thierry Owona', creePar: 'u_mag' }),
+  mvp('mvp_8', 'prd_pot12', 'sortie', 5, -21, { livraisonId: 'liv_demo_1', commentaire: `BL-${an}-0001`, auteurNom: 'Thierry Owona', creePar: 'u_mag' }),
+  mvp('mvp_9', 'prd_pot12', 'ajustement_moins', 2, -10, { commentaire: 'Deux poteaux fissurés au décoffrage' }),
+];
+const encaissements = [
+  { id: 'enc_1', venteId: 'ven_demo_1', factureNumero: `FAC-${an}-0001`, clientNom: clientsVente[0].nom, montant: 2_000_000, mode: 'virement', reference: 'VIR-0001 (fictif)', date: J(-10),
+    auteurNom: 'Mireille Ngo Bassa', auteurPoste: 'Comptable', creePar: 'u_cpt', creeLe: T(-10), modifieLe: T(-10), modifiePar: 'u_cpt' },
+  { id: 'enc_2', venteId: 'ven_demo_4', factureNumero: `FAC-${an}-0002`, clientNom: clientsVente[0].nom, montant: 500_000, mode: 'mobile_money', reference: 'MM-0002 (fictif)', date: J(-45),
+    auteurNom: 'Mireille Ngo Bassa', auteurPoste: 'Comptable', creePar: 'u_cpt', creeLe: T(-45), modifieLe: T(-45), modifiePar: 'u_cpt' },
+];
+
 /** Charge toutes les données de démo (efface d'abord l'existant) */
 export async function chargerDonneesDemo() {
   for (const nom of db.COLLECTIONS) await db.vider(nom);
   const utilisateurs = COMPTES_DEMO.map((c) => ({ ...c, chantiers: [...c.chantiers], mdp: { ...c.mdp } }));
   const parametres = [{ ...ENTREPRISE_DEFAUT }];
-  const tout = { parametres, utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports, signalements, etapes: etapesDemo() };
+  const tout = { parametres, utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports, signalements, etapes: etapesDemo(),
+    produits, tarifs, clients: clientsVente, ventes, livraisons, mouvementsProduits, encaissements };
   for (const [collection, docs] of Object.entries(tout)) {
     for (const doc of docs) await db.ecrire(collection, doc);
   }

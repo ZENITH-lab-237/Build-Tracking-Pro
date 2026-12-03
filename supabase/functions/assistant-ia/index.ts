@@ -171,11 +171,13 @@ Deno.serve(async (req) => {
   }
   if (mode === 'donnees' && moi.type !== 'plateforme') {
     const { data: docs, error: eDocs } = await client.from('documents').select('collection, id, chantier_id, donnees')
-      .eq('supprime', false).in('collection', ['chantiers', 'lignesBudget', 'depenses', 'marges', 'demandesAchat', 'articles', 'mouvementsStock', 'rapports', 'signalements', 'etapes'])
+      .eq('supprime', false).in('collection', ['chantiers', 'lignesBudget', 'depenses', 'marges', 'demandesAchat', 'articles', 'mouvementsStock', 'rapports', 'signalements', 'etapes',
+        'produits', 'ventes', 'livraisons', 'mouvementsProduits', 'encaissements'])
       .limit(5000);
     if (eDocs) return erreur('Données indisponibles (double authentification à faire ?).', 403);
     contexte += `\n\nDonnées de l'entreprise visibles par cette personne (JSON calculé par l'application) :\n${JSON.stringify(resumer(docs || [], {
       budget: peut(moi.role, 'voirBudget'), marges: peut(moi.role, 'voirMarges'), achatsStocks: peut(moi.role, 'voirAchatsStocks'),
+      ventes: peut(moi.role, 'voirVentes'), stockProduits: peut(moi.role, 'voirStockProduits'),
     }))}`;
   }
 

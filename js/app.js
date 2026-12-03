@@ -48,6 +48,8 @@ import * as vueMaintenance from './views/maintenance.js';
 import * as vuePlateforme from './views/plateforme.js';
 import * as vueParametres from './views/parametres.js';
 import * as vueDocuments from './views/documents.js';
+import * as vueVentes from './views/ventes.js';
+import * as vueVente from './views/vente.js';
 
 /**
  * Table des routes.
@@ -73,6 +75,8 @@ const ROUTES = [
   { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
   { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
   { motif: 'plateforme', vue: vuePlateforme, titre: 'Espace concepteurs', droit: 'gererPlateforme' },
+  { motif: 'ventes', vue: vueVentes, titre: 'Ventes', droit: ['voirVentes', 'voirStockProduits'] },
+  { motif: 'vente/:id', vue: vueVente, titre: 'Vente', droit: 'voirVentes' },
   { motif: 'documents', vue: vueDocuments, titre: 'Documents', droit: 'voirDocuments' },
   { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
   { motif: 'parametres/double-auth', vue: vueDoubleAuth, titre: 'Double authentification' },
@@ -84,17 +88,20 @@ const ROUTES = [
  */
 /** Comptes "techniques" (maintenance, concepteurs) : ils ne travaillent pas sur les chantiers */
 const technique = (u) => ['developpeur', 'concepteur'].includes(u.role);
+/** Comptes des ventes (v0.18) : ils ne travaillent pas sur les chantiers */
+const horsChantier = (u) => technique(u) || ['commercial', 'responsable_production'].includes(u.role);
 
 const MENU = [
   { chemin: 'plateforme', icone: 'entreprise', texte: 'Entreprises clientes', court: 'Clients', visible: (u) => auth.peut('gererPlateforme', u) },
   { chemin: 'tableau-de-bord', icone: 'tableau', texte: 'Tableau de bord', court: 'Tableau', visible: (u) => auth.peut('voirTableauBord', u) },
-  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && !technique(u) },
-  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => !technique(u) && u.role !== 'equipe' },
+  { chemin: 'accueil', icone: 'accueil', texte: 'Accueil', court: 'Accueil', visible: (u) => !auth.peut('voirTableauBord', u) && !horsChantier(u) },
+  { chemin: 'chantiers', icone: 'chantier', texte: 'Chantiers', court: 'Chantiers', visible: (u) => !horsChantier(u) && u.role !== 'equipe' },
   { chemin: 'achats', icone: 'achats', texte: 'Achats', court: 'Achats', visible: (u) => auth.peut('voirAchatsStocks', u) },
   { chemin: 'stocks', icone: 'stock', texte: 'Stock', court: 'Stock', visible: (u) => auth.peut('voirAchatsStocks', u) },
-  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !technique(u) },
+  { chemin: 'ventes', icone: 'depense', texte: 'Ventes', court: 'Ventes', visible: (u) => auth.peut('voirVentes', u) || auth.peut('voirStockProduits', u) },
+  { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !horsChantier(u) },
   { chemin: 'messagerie', icone: 'message', texte: 'Messagerie', court: 'Messages', visible: () => true },
-  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !technique(u) },
+  { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !horsChantier(u) },
   { chemin: 'documents', icone: 'document', texte: 'Documents', court: 'Documents', visible: (u) => auth.peut('voirDocuments', u) },
   { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
   { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
@@ -135,6 +142,7 @@ const GROUPE_MOBILE = {
 export function pageAccueil(u = auth.utilisateurCourant()) {
   if (auth.peut('gererPlateforme', u)) return '#/plateforme';
   if (auth.peut('maintenance', u)) return '#/maintenance';
+  if (['commercial', 'responsable_production'].includes(u?.role)) return '#/ventes';
   return auth.peut('voirTableauBord', u) ? '#/tableau-de-bord' : '#/accueil';
 }
 
@@ -159,7 +167,7 @@ function correspond(chemin, motif) {
 function entreeActive(chemin) {
   const racine = chemin.split('/')[0];
   // Les fiches détaillées allument l'entrée de leur liste
-  const alias = { chantier: 'chantiers', rapport: 'rapports' };
+  const alias = { chantier: 'chantiers', rapport: 'rapports', vente: 'ventes' };
   return alias[racine] || racine;
 }
 
@@ -286,7 +294,8 @@ async function router() {
     dessinerNavigation(chemin);
     document.getElementById('entete-titre').textContent = route.titre;
 
-    if (route.droit && !auth.peut(route.droit)) {
+    // droit : un nom, ou une liste (il suffit d'en avoir un)
+    if (route.droit && ![].concat(route.droit).some((d) => auth.peut(d))) {
       conteneur.innerHTML = etatVide('cadenas', 'Accès réservé', 'Cet écran n\'est pas accessible avec votre rôle.');
       return;
     }

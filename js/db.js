@@ -30,7 +30,7 @@ export function nomBasePour(code) {
 let nomBase = null; // base de l'entreprise ouverte (choisie avec choisirBase)
 
 // À augmenter si l'on ajoute une nouvelle collection (déclenche "onupgradeneeded")
-const VERSION_BASE = 4; // v2 : "parametres" et "signalements" · v3 : messagerie · v4 : étapes de construction
+const VERSION_BASE = 5; // v2 : "parametres" et "signalements" · v3 : messagerie · v4 : étapes de construction · v5 : ventes
 
 /**
  * Liste des collections. Elles reprennent le futur modèle Firestore
@@ -49,6 +49,13 @@ export const COLLECTIONS = [
   'rapports',       // rapports journaliers (avec photos)
   'signalements',   // problèmes / besoins remontés par les équipes de chantier
   'etapes',         // étapes de construction d'un chantier (v0.15) : elles calculent l'avancement
+  'produits',      // ventes (v0.18) : catalogue des produits finis (sans prix)
+  'tarifs',        // ventes : prix de vente HT par produit, et réglages (id 'reglages' : taux de TVA...)
+  'clients',       // ventes : fichier clients
+  'ventes',        // ventes : devis, commandes, factures
+  'livraisons',    // ventes : bons de livraison (sans prix)
+  'mouvementsProduits', // ventes : production, sorties sur livraison, ajustements
+  'encaissements', // ventes : paiements reçus
   'conversations',  // messagerie : conversations directes et groupes
   'messages',       // messagerie : messages (texte, vocal, pièces jointes)
   'journal',        // historique des modifications (qui a fait quoi, quand)

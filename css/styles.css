@@ -1116,3 +1116,39 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .doc-actions { grid-column: 2; grid-row: 1 / span 3; display: flex; gap: 4px; }
 .case-danger span { color: var(--critique); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Ventes (v0.18) */
+.ligne-cliquable { cursor: pointer; }
+.ligne-cliquable:hover { background: var(--surface-2, rgba(127,127,127,.06)); }
+.ligne-vente { display: grid; grid-template-columns: 1fr 90px 120px auto; gap: 8px; align-items: end; }
+@media (max-width: 560px) { .ligne-vente { grid-template-columns: 1fr 1fr; } .ligne-vente .champ:first-child { grid-column: 1 / -1; } }
+.totaux-vente { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--rayon-petit); background: var(--surface-2, rgba(127,127,127,.08)); }
+.liste-cartes { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.carte-livraison-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lignes-livraison { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 4px; }
+.lignes-livraison li { display: flex; gap: 10px; align-items: baseline; }
+.lignes-livraison li span:first-child { flex: 1; }
+.actions-carte { margin-top: 8px; }
+.ligne-annulee td { opacity: .55; }
+.texte-critique { color: var(--critique); }
+.liste-simple { list-style: none; margin: 0; padding: 8px 14px; }
+.liste-simple li { padding: 6px 0; border-bottom: 1px solid var(--filet); }
+.liste-simple li:last-child { border-bottom: 0; }
+.formulaire-carte { display: grid; gap: 12px; max-width: 720px; }
+.piece-vente { max-width: 880px; margin: 0 auto 18px; display: grid; gap: 14px; }
+.piece-entete { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid var(--accent); padding-bottom: 12px; }
+.piece-emetteur { display: flex; gap: 12px; align-items: flex-start; font-size: .88rem; }
+.piece-titre { text-align: right; }
+.piece-titre h2 { margin: 0; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.piece-client { margin-left: auto; min-width: 260px; padding: 10px 14px; border: 1px solid var(--filet); border-radius: var(--rayon-petit); }
+.piece-totaux { margin-left: auto; min-width: 300px; border-collapse: collapse; }
+.piece-totaux td { padding: 4px 8px; }
+.piece-ttc td { font-weight: 700; border-top: 2px solid var(--texte); font-size: 1.05rem; }
+.piece-lettres { font-size: .92rem; }
+.piece-pied { display: flex; justify-content: space-between; gap: 12px; padding-top: 28px; font-size: .85rem; color: var(--texte-doux); }
+@media print {
+  body * { visibility: hidden !important; }
+  .piece-imprimable, .piece-imprimable * { visibility: visible !important; }
+  .piece-imprimable { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; border: 0; box-shadow: none; background: #fff; color: #000; }
+  .non-imprimable { display: none !important; }
+}

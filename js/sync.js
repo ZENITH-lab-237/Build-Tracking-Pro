@@ -30,7 +30,8 @@ import * as auth from './auth.js';
 const CLE_SIMULATION = 'btp_simuler_hors_ligne';
 /** Collections gardées sur le serveur (la messagerie a son propre circuit, le journal reste local) */
 export const COLLECTIONS_SERVEUR = ['parametres', 'chantiers', 'marges', 'lignesBudget', 'depenses', 'articles',
-  'mouvementsStock', 'demandesAchat', 'rapports', 'signalements', 'etapes'];
+  'mouvementsStock', 'demandesAchat', 'rapports', 'signalements', 'etapes',
+  'produits', 'tarifs', 'clients', 'ventes', 'livraisons', 'mouvementsProduits', 'encaissements'];
 const LOT = 200; // documents reçus par requête
 let envoiEnCours = false;
 let relance = false;
