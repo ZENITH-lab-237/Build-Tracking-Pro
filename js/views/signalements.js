@@ -13,7 +13,7 @@
 import * as store from '../store.js';
 import * as auth from '../auth.js';
 import { icone } from '../icones.js';
-import { formulaire, information } from '../ui.js';
+import { formulaire, information, ouvrirPhotos } from '../ui.js';
 import { reduireImage, estImageSure } from '../images.js';
 import { esc, dateHeureFr, toast, options, pastille, $$ } from '../utils.js';
 import { rafraichir, allerA, etatVide } from '../app.js';
@@ -60,8 +60,8 @@ export async function afficher(conteneur, { query }) {
           </div>
           ${s.description ? `<p class="extrait">${esc(s.description)}</p>` : ''}
           ${photos.length ? `<div class="galerie galerie-mini">${photos.map((p, i) => `<button type="button" class="vignette-btn" data-photo="${i}"><img src="${p}" alt="Photo ${i + 1}"></button>`).join('')}</div>` : ''}
-          <p class="meta">${icone('chantier', 14)}${esc(nomChantier(s.chantierId))} · ${esc(nomUtil(s.auteurId))} · ${dateHeureFr(s.creeLe)}</p>
-          ${s.reponse ? `<p class="citation citation-ok">${esc(nomUtil(s.traitePar))} : ${esc(s.reponse)}</p>` : ''}
+          <p class="meta">${icone('chantier', 14)}${esc(nomChantier(s.chantierId))} · ${(() => { const a = auth.auteurDe(s, utilisateurs); return `<strong>${esc(a.nom)}</strong>${a.poste ? ` <small class="poste">${esc(a.poste)}</small>` : ''}`; })()} · ${dateHeureFr(s.creeLe)}</p>
+          ${s.reponse ? `<p class="citation citation-ok">${esc(s.traiteParNom || nomUtil(s.traitePar))}${(s.traiteParPoste || auth.auteurDe(s, utilisateurs, 'traitePar').poste) ? ` (${esc(s.traiteParPoste || auth.auteurDe(s, utilisateurs, 'traitePar').poste)})` : ''} : ${esc(s.reponse)}</p>` : ''}
           ${s.statut === 'ouvert' && peutTraiter && auth.estMembre(s.chantierId) ? `
             <div class="actions-carte"><button class="btn btn-succes btn-petit" data-traiter type="button">${icone('valider', 16)}Marquer traité</button></div>` : ''}
         </article>`;
@@ -100,7 +100,7 @@ export async function afficher(conteneur, { query }) {
     if (!v) return;
     await store.enregistrer('signalements', {
       chantierId: v.chantierId, type: v.type, titre: v.titre.trim(), description: v.description.trim(),
-      urgence: v.urgent ? 'urgent' : 'normal', statut: 'ouvert', photos, auteurId: auth.utilisateurCourant().id,
+      urgence: v.urgent ? 'urgent' : 'normal', statut: 'ouvert', photos, ...auth.signature(),
     }, `Signalement : ${v.titre}`);
     toast('Signalement envoyé au chef de chantier');
     allerA('#/signalements?statut=ouvert');
@@ -119,7 +119,8 @@ export async function afficher(conteneur, { query }) {
       html: '<label class="champ"><span>Réponse ou action réalisée</span><textarea name="reponse" rows="3" required maxlength="500" placeholder="Ex. Mécanicien passé, bétonnière réparée"></textarea></label>',
     });
     if (!v) return;
-    await store.enregistrer('signalements', { ...s, statut: 'traite', reponse: v.reponse.trim(), traitePar: auth.utilisateurCourant().id, dateTraitement: new Date().toISOString() },
+    await store.enregistrer('signalements', { ...s, statut: 'traite', reponse: v.reponse.trim(), traitePar: auth.utilisateurCourant().id,
+      traiteParNom: auth.utilisateurCourant().nom, traiteParPoste: auth.posteDe(auth.utilisateurCourant()), dateTraitement: new Date().toISOString() },
       `Signalement traité : ${s.titre}`);
     toast('Signalement traité');
     rafraichir();
@@ -129,6 +130,6 @@ export async function afficher(conteneur, { query }) {
   $$('[data-photo]', conteneur).forEach((b) => b.addEventListener('click', () => {
     const s = tous.find((x) => x.id === b.closest('[data-id]').dataset.id);
     const p = (s.photos || []).filter(estImageSure)[Number(b.dataset.photo)];
-    if (p) information({ titre: s.titre, html: `<img class="image-pleine" src="${p}" alt="Photo du signalement">`, ok: 'Fermer' });
+    if (p) ouvrirPhotos((s.photos || []).filter(estImageSure), Number(b.dataset.photo), s.titre);
   }));
 }

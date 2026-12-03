@@ -1,4 +1,4 @@
-# Sécurité de Build Tracking Pro (état de la version 0.14)
+# Sécurité de Build Tracking Pro (état de la version 0.15)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
@@ -40,6 +40,10 @@ de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à fai
   personne (refus si compte / entreprise désactivé ou double authentification non faite), fiche des droits
   du rôle donnée à l'IA (copie vérifiée par test de js/auth.js), résumé limité aux rubriques visibles par
   le rôle, options de la boule selon le rôle, conversation effacée au changement de compte.
+
+- v0.15 : le magasinier ne voit plus le budget, les dépenses ni les montants des achats (règle du serveur et
+  écrans) ; les droits changés par la direction (affectation à un chantier, rôle) arrivent en temps réel sur le
+  téléphone de la personne, qui recharge alors exactement ce qu'elle a le droit de voir (et retire le reste).
 
 ## 3. Traçabilité
 

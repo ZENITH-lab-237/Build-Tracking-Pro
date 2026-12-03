@@ -1,5 +1,5 @@
 /**
- * Résumé chiffré des données d'une entreprise pour l'assistant IA (version 0.13).
+ * Résumé chiffré des données d'une entreprise pour l'assistant IA (versions 0.13 à 0.15 : étapes, poste des auteurs).
  *
  * - Lu avec la session de la PERSONNE (règles RLS du serveur) : l'assistant ne reçoit que ce qu'elle a
  *   déjà le droit de voir (ses chantiers ; marges seulement pour DG / DAF / comptable).
@@ -27,6 +27,8 @@ export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: 
   const mouvements = par('mouvementsStock');
   const rapports = par('rapports');
   const signalements = par('signalements');
+  const etapes = par('etapes');
+  const auj = aujourdHui.toISOString().slice(0, 10);
   const nomArticle = new Map(articles.map((a) => [String(a.id), a]));
   const il7j = new Date(aujourdHui.getTime() - 7 * 86400000).toISOString().slice(0, 10);
 
@@ -48,15 +50,17 @@ export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: 
     const marge = marges.find((m) => m.chantierId === id || m.id === id);
     const sesAchats = achats.filter((a) => a.chantierId === id);
     const montantDA = (a: Record<string, unknown>) => n(a.quantite) * n(a.prixUnitaireEstime);
-    const parStatut: Record<string, { nombre: number; montant_estime: number }> = {};
+    const parStatut: Record<string, { nombre: number; montant_estime?: number }> = {};
     for (const a of sesAchats) {
       const s = String(a.statut || 'inconnu');
-      parStatut[s] ??= { nombre: 0, montant_estime: 0 };
-      parStatut[s].nombre++; parStatut[s].montant_estime += montantDA(a);
+      parStatut[s] ??= { nombre: 0 };
+      parStatut[s].nombre++;
+      // v0.15 : pas de montants sans accès au budget (magasinier...)
+      if (voit.budget) parStatut[s].montant_estime = (parStatut[s].montant_estime || 0) + montantDA(a);
     }
     const enAttente = sesAchats.filter((a) => a.statut === 'en_attente').map((a) => ({
       numero: txt(a.numero, 20), article: txt((nomArticle.get(String(a.articleId)) as Record<string, unknown> | undefined)?.nom, 60),
-      montant_estime: montantDA(a), urgence: txt(a.urgence, 20),
+      ...(voit.budget ? { montant_estime: montantDA(a) } : {}), urgence: txt(a.urgence, 20),
     })).slice(0, 8);
 
     // Stock du chantier par article (entrées - sorties), alertes sous le seuil
@@ -74,6 +78,8 @@ export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: 
     const problemes = rapports7j.filter((r) => txt(r.problemes || r.incidents)).slice(0, 3)
       .map((r) => ({ date: txt(r.date, 10), probleme: txt(r.problemes || r.incidents) }));
     const ouverts = signalements.filter((s) => s.chantierId === id && s.statut !== 'traite' && s.statut !== 'ferme');
+    // Étapes de construction (v0.15) : l'avancement du chantier en est la moyenne pondérée
+    const sesEtapes = etapes.filter((e) => e.chantierId === id).sort((a, b) => n(a.ordre) - n(b.ordre));
 
     return {
       chantier: txt(c.nom, 80), ville: txt(c.ville, 40), statut: txt(c.statut, 20),
@@ -92,7 +98,9 @@ export function resumer(docs: Doc[], voit: Visibilite = { budget: true, marges: 
         effectif_moyen: rapports7j.length ? Math.round(rapports7j.reduce((s, r) => s + n(r.effectif), 0) / rapports7j.length) : null,
         problemes_signales: problemes,
       },
-      signalements_ouverts: ouverts.slice(0, 5).map((s) => ({ titre: txt(s.titre, 80), urgence: txt(s.urgence, 20), type: txt(s.type, 20) })),
+      signalements_ouverts: ouverts.slice(0, 5).map((s) => ({ titre: txt(s.titre, 80), urgence: txt(s.urgence, 20), type: txt(s.type, 20), signale_par_poste: txt(s.auteurPoste, 60) })),
+      etapes: sesEtapes.map((e) => ({ etape: txt(e.nom, 80), poids_pct: n(e.poids), avancement_pct: n(e.avancement), fin_prevue: txt(e.dateFinPrevue, 10),
+        en_retard: Boolean(e.dateFinPrevue) && String(e.dateFinPrevue) < auj && n(e.avancement) < 100 })),
       nombre_signalements_ouverts: ouverts.length,
     };
   });

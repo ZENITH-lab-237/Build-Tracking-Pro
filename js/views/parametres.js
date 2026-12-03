@@ -37,6 +37,8 @@ export async function afficher(conteneur) {
       <div class="profil-actions">
         <button class="btn btn-secondaire" id="btn-mdp" type="button">${icone('cle', 18)}Changer mon mot de passe</button>
         <button class="btn btn-danger-doux" id="btn-deconnexion" type="button">${icone('sortie', 18)}Se déconnecter</button>
+        ${rapide.methodeActive(u) ? `<button class="btn btn-fantome" id="btn-deconnexion-complete" type="button"
+          title="Le mot de passe sera redemandé et les données retirées de ce téléphone">${icone('cadenas', 18)}Déconnexion complète</button>` : ''}
         <button class="btn btn-fantome" id="btn-changer-entreprise" type="button">${icone('entreprise', 18)}Changer d'entreprise</button>
       </div>
     </section>
@@ -112,7 +114,20 @@ export async function afficher(conteneur) {
     </div>
   `;
 
+  // Connexion rapide choisie (PIN, empreinte, code) : « Se déconnecter » VERROUILLE l'application ; à la
+  // reconnexion, la méthode choisie suffit (dans la limite des 7 jours depuis le dernier mot de passe).
+  // « Déconnexion complète » : mot de passe redemandé et données retirées du téléphone (comme avant).
   conteneur.querySelector('#btn-deconnexion').addEventListener('click', async () => {
+    if (rapide.methodeActive(u) && auth.verrouiller()) {
+      toast(`Déconnecté. Pour revenir : ${rapide.METHODES[rapide.methodeActive(u)].toLowerCase()}.`, 'info');
+      location.hash = '#/';
+      return rafraichir();
+    }
+    await deconnexionComplete();
+  });
+  conteneur.querySelector('#btn-deconnexion-complete')?.addEventListener('click', () => deconnexionComplete());
+
+  async function deconnexionComplete() {
     // Audit A6 : à la déconnexion, les données de l'entreprise sont effacées de ce téléphone
     // (elles sont sur le serveur et reviendront à la prochaine connexion en ligne).
     // On ne le fait QUE si tout a été envoyé au serveur : aucune saisie ne doit être perdue.
@@ -128,7 +143,7 @@ export async function afficher(conteneur) {
     }
     location.hash = '#/';
     location.reload();
-  });
+  }
 
   conteneur.querySelector('#btn-changer-entreprise').addEventListener('click', async () => {
     if (!await confirmer('Se déconnecter et saisir le code d\'une autre entreprise ? Les données de chaque entreprise restent séparées et conservées sur cet appareil.', { ok: 'Changer d\'entreprise' })) return;

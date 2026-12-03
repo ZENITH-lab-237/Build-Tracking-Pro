@@ -105,8 +105,8 @@ const OPTIONS = [
   { id: 'resume', icone: 'chantier', mode: () => 'donnees', visible: (u) => !technique(u),
     texte: (u) => (auth.peut('voirTousChantiers', u) ? 'Résumé des chantiers' : 'Résumé de mes chantiers'),
     question: (u) => (direction(u)
-      ? 'Fais-moi une synthèse de direction des chantiers : dérapages, risques et décisions à prendre cette semaine.'
-      : 'Résume la situation de mon chantier : ce que je dois surveiller et faire aujourd\'hui.') },
+      ? 'Fais-moi une synthèse des chantiers : dérapages, étapes en retard et points en attente de décision.'
+      : 'Résume la situation de mon chantier : avancement des étapes, retards et points signalés.') },
   { id: 'achats', icone: 'achats', texte: () => 'Achats et stock', mode: () => 'donnees', visible: (u) => auth.peut('voirAchatsStocks', u),
     question: (u) => (auth.peut('validerAchat', u)
       ? 'Quelles demandes d\'achat attendent ma validation (selon mon seuil), et quels articles sont sous leur seuil d\'alerte ?'
@@ -126,6 +126,7 @@ const ecranCourant = () => location.hash.replace(/^#\/?/, '').split('?')[0].spli
 /** Mise en forme très simple et SÛRE de la réponse (texte échappé, gras, listes, paragraphes) */
 function miseEnForme(texte) {
   return esc(texte)
+    .replace(/^#{1,6}\s*(.+)$/gm, '**$1**') // titres Markdown : simple texte en gras
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .split(/\n{2,}/).map((bloc) => {
       const lignes = bloc.split('\n');

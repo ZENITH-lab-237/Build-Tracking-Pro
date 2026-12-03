@@ -50,7 +50,7 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
     await page.fill('input[name=identifiant]', id); await page.fill('input[name=motDePasse]', motDePasse);
     await page.click('#btn-connexion');
   };
-  const deconnecter = async () => { await page.goto(URL0 + '#/parametres'); await page.click('#btn-deconnexion'); await page.waitForSelector('#form-connexion'); };
+  const deconnecter = async () => { await page.waitForTimeout(800); await page.goto(URL0 + '#/parametres'); await page.click('#btn-deconnexion'); await page.waitForSelector('#form-connexion'); };
   const dlgOk = () => page.click('dialog[open] button[type=submit]');
 
   // v0.11 : page « Vérification de sécurité » AVANT l'application (anti-robot factice dans les tests)
@@ -164,6 +164,7 @@ const verif = (cond, msg) => { if (cond) { ok++; } else { ko++; console.log('ÉC
   verif((await txt()).includes('uniquement en ligne'), 'maintenance : connexion hors ligne refusée (double authentification)');
   // Création de compte par le Directeur général
   await connecter('dg'); await page.waitForSelector('#entete:not([hidden])');
+  await page.waitForTimeout(800); // l'accueil s'affiche d'abord (sinon il remplacerait l'écran demandé)
   await page.goto(URL0 + '#/comptes'); await page.waitForSelector('#btn-nouveau');
   await page.click('#btn-nouveau'); await page.waitForSelector('dialog[open]');
   await page.fill('dialog[open] input[name=nom]', 'Nouvel Ouvrier'); await page.fill('dialog[open] input[name=fonction]', 'Coffreur');

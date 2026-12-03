@@ -9,6 +9,7 @@
  * et peuvent être rechargées depuis l'écran Paramètres.
  */
 
+import { ETAPES_TYPES } from './etapes.js';
 import * as db from './db.js';
 import { aujourdhui, decalerJours } from './utils.js';
 import { COMPTES_DEMO } from './comptes-demo.js';
@@ -205,12 +206,36 @@ const signalements = [
   { id: 'sig_demo_2', chantierId: 'ch_2', type: 'securite', urgence: 'normal', titre: 'Garde-corps manquant au R+1', description: 'Côté façade est, le garde-corps provisoire a été retiré.', statut: 'traite', reponse: 'Garde-corps reposé le jour même.', traitePar: 'u_chf2', dateTraitement: J(-1) + 'T15:00:00.000Z', photos: [], auteurId: 'u_eq3', creePar: 'u_eq3', creeLe: J(-2) + 'T10:00:00.000Z', modifieLe: J(-1) + 'T15:00:00.000Z', modifiePar: 'u_chf2' },
 ];
 
+/**
+ * Étapes de construction des chantiers de démonstration (v0.15) : étapes types, dates réparties sur
+ * la durée du chantier, avancements remplis dans l'ordre pour retrouver l'avancement de chaque chantier.
+ */
+export function etapesDemo(listeChantiers = chantiers) {
+  const etapes = [];
+  for (const c of listeChantiers) {
+    const debut = new Date(c.dateDebut).getTime();
+    const duree = Math.max(new Date(c.dateFinPrevue).getTime() - debut, 0);
+    let reste = Number(c.avancement) || 0;
+    let cumul = 0;
+    ETAPES_TYPES.forEach(([nom, poids], i) => {
+      const d1 = new Date(debut + duree * (cumul / 100)).toISOString().slice(0, 10);
+      cumul += poids;
+      const d2 = new Date(debut + duree * (cumul / 100)).toISOString().slice(0, 10);
+      const avancement = reste >= poids ? 100 : Math.round((reste / poids) * 20) * 5;
+      reste = Math.max(reste - poids, 0);
+      etapes.push({ id: `etp_${c.id}_${i + 1}`, chantierId: c.id, nom, ordre: i + 1, poids, avancement,
+        dateDebutPrevue: d1, dateFinPrevue: d2, creePar: 'u_dtech', creeLe: c.dateDebut + 'T08:00:00.000Z', modifieLe: c.dateDebut + 'T08:00:00.000Z', modifiePar: 'u_dtech' });
+    });
+  }
+  return etapes;
+}
+
 /** Charge toutes les données de démo (efface d'abord l'existant) */
 export async function chargerDonneesDemo() {
   for (const nom of db.COLLECTIONS) await db.vider(nom);
   const utilisateurs = COMPTES_DEMO.map((c) => ({ ...c, chantiers: [...c.chantiers], mdp: { ...c.mdp } }));
   const parametres = [{ ...ENTREPRISE_DEFAUT }];
-  const tout = { parametres, utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports, signalements };
+  const tout = { parametres, utilisateurs, chantiers, marges, lignesBudget, articles, depenses, mouvementsStock, demandesAchat, rapports, signalements, etapes: etapesDemo() };
   for (const [collection, docs] of Object.entries(tout)) {
     for (const doc of docs) await db.ecrire(collection, doc);
   }

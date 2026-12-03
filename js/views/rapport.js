@@ -19,6 +19,7 @@ import { reduireImage, estImageSure } from '../images.js';
 import { entreprise, logoHtml } from '../entreprise.js';
 import { esc, dateFr, dateHeureFr, aujourdhui, toast, options, $$ } from '../utils.js';
 import { allerA, etatVide } from '../app.js';
+import { ouvrirPhotos } from '../ui.js';
 
 export const METEOS = {
   soleil: { icone: 'soleil', texte: 'Soleil' },
@@ -67,7 +68,7 @@ async function consultation(conteneur, id) {
         <dt>Chantier</dt><dd>${esc(chantier?.nom || '—')}</dd>
         <dt>Météo</dt><dd>${icone(METEOS[r.meteo]?.icone || 'soleil', 16)} ${esc(METEOS[r.meteo]?.texte || '—')}</dd>
         <dt>Effectif présent</dt><dd>${Number(r.effectif) || 0} personne(s)</dd>
-        <dt>Rédigé par</dt><dd>${esc(auteur?.nom || '—')} · ${dateHeureFr(r.creeLe)}</dd>
+        <dt>Rédigé par</dt><dd>${(() => { const a = auth.auteurDe(r, auteur ? [auteur] : []); return `<strong>${esc(a.nom)}</strong>${a.poste ? ` — ${esc(a.poste)}` : ''}`; })()} · ${dateHeureFr(r.creeLe)}</dd>
         <dt>Position GPS</dt><dd>${r.position ? `${Number(r.position.lat).toFixed(5)}, ${Number(r.position.lng).toFixed(5)} (± ${Math.round(r.position.precision)} m)` : 'Non disponible'}</dd>
       </dl>
 
@@ -87,13 +88,16 @@ async function consultation(conteneur, id) {
 
       ${photos.length ? `
         <h3>Photos (${photos.length})</h3>
-        <div class="galerie">${photos.map((p, i) => `<img src="${p}" alt="Photo ${i + 1} du rapport">`).join('')}</div>` : ''}
+        <div class="galerie">${photos.map((p, i) => `<button type="button" class="vignette-btn" data-photo="${i}" aria-label="Agrandir la photo ${i + 1}"><img src="${p}" alt="Photo ${i + 1} du rapport"></button>`).join('')}</div>` : ''}
 
       <footer class="document-pied">Document généré par Build Tracking Pro · ${dateHeureFr(new Date().toISOString())}</footer>
     </article>
   `;
   // L'impression du navigateur permet aussi d'« Enregistrer en PDF »
   conteneur.querySelector('#btn-imprimer').addEventListener('click', () => window.print());
+  // Photo touchée : ouverture en grand (visionneuse plein écran, v0.15)
+  $$('[data-photo]', conteneur).forEach((b) => b.addEventListener('click', () =>
+    ouvrirPhotos(photos, Number(b.dataset.photo), `Rapport du ${dateFr(r.date)}`)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -214,7 +218,7 @@ async function formulaireRapport(conteneur, query) {
       chantierId: v.chantierId, date: v.date, meteo: v.meteo,
       effectif: Number(v.effectif), travaux: v.travaux.trim(), incidents: v.incidents.trim(),
       securite: { epi: Boolean(v.epi), balisage: Boolean(v.balisage), accident: Boolean(v.accident), observations: v.observationsSecurite.trim() },
-      photos, position, auteurId: auth.utilisateurCourant().id,
+      photos, position, ...auth.signature(),
     }, `Rapport journalier du ${dateFr(v.date)}${photos.length ? ` (${photos.length} photo(s))` : ''}`);
     toast('Rapport enregistré');
     allerA(`#/rapport/${rapport.id}`);

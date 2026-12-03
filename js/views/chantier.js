@@ -21,6 +21,8 @@ import { rafraichir, etatVide } from '../app.js';
 import { STATUTS_CHANTIER } from './chantiers.js';
 import * as serveur from '../serveur.js';
 import { METEOS } from './rapport.js';
+import { ongletEtapes } from './etapes.js';
+import { etapesDu } from '../etapes.js';
 
 export async function afficher(conteneur, { id, query }) {
   const chantier = await store.obtenir('chantiers', id);
@@ -34,6 +36,7 @@ export async function afficher(conteneur, { id, query }) {
   const voirBudget = auth.peut('voirBudget');
   const onglets = [
     ...(voirBudget ? [['budget', 'Budget', 'depense'], ['depenses', 'Dépenses', 'document']] : []),
+    ['etapes', 'Étapes', 'calendrier'],
     ['rapports', 'Rapports', 'rapport'],
     ['infos', 'Infos et équipe', 'info'],
   ];
@@ -66,6 +69,7 @@ export async function afficher(conteneur, { id, query }) {
   const zone = conteneur.querySelector('#contenu-onglet');
   if (onglet === 'budget') await ongletBudget(zone, chantier, budget);
   if (onglet === 'depenses') await ongletDepenses(zone, chantier, budget);
+  if (onglet === 'etapes') await ongletEtapes(zone, chantier);
   if (onglet === 'rapports') await ongletRapports(zone, chantier);
   if (onglet === 'infos') await ongletInfos(zone, chantier);
 }
@@ -333,6 +337,8 @@ async function ongletRapports(zone, chantier) {
 /* ------------------------------------------------------------------ */
 async function ongletInfos(zone, chantier) {
   const peutAvancement = auth.peut('modifierAvancement') && auth.estMembre(chantier.id);
+  // Avec des étapes, l'avancement est CALCULÉ (onglet Étapes) : seul le statut se modifie ici
+  const avecEtapes = (await etapesDu(chantier.id)).length > 0;
   const peutEquipe = auth.peut('gererEquipes');
   const marge = auth.peut('voirMarges') ? await store.obtenir('marges', chantier.id) : null;
   const utilisateurs = await store.lister('utilisateurs', (u) => u.actif !== false);
@@ -366,9 +372,12 @@ async function ongletInfos(zone, chantier) {
         ${peutAvancement ? `
           <form id="form-avancement" class="carte formulaire">
             <h3>Avancement physique</h3>
-            <label class="champ"><span>Avancement : <output id="val-avancement">${chantier.avancement || 0}</output> %</span>
+            ${avecEtapes ? `<p class="aide">Avancement : <strong>${chantier.avancement || 0} %</strong>, calculé à partir des
+                <a href="#/chantier/${esc(chantier.id)}?onglet=etapes">étapes de construction</a>.</p>
+                <input type="hidden" name="avancement" value="${chantier.avancement || 0}">`
+              : `<label class="champ"><span>Avancement : <output id="val-avancement">${chantier.avancement || 0}</output> %</span>
               <input type="range" name="avancement" min="0" max="100" step="5" value="${chantier.avancement || 0}">
-            </label>
+            </label>`}
             <label class="champ"><span>Statut</span>
               <select name="statut">${Object.entries(STATUTS_CHANTIER).map(([cle, s]) => `<option value="${cle}" ${cle === chantier.statut ? 'selected' : ''}>${esc(s.texte)}</option>`).join('')}</select>
             </label>

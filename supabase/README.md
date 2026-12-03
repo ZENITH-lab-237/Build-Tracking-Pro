@@ -8,7 +8,7 @@ Deux projets séparés (audit A5 : ne jamais mélanger essais et vraies données
 | `build-tracking-pro-test` (**démonstration**) | `jpuzsctvpphqaghncjvc` | Entreprise fictive DEMO (20 comptes du PDF de démonstration) |
 
 L'application choisit le serveur selon le code entreprise (`js/serveur.js`, `projetPour`). Le projet de
-démonstration a les mêmes migrations (0001 à 0011) ; sa fonction `gerer-comptes` n'a pas les actions des
+démonstration a les mêmes migrations (0001 à 0012) ; sa fonction `gerer-comptes` n'a pas les actions des
 concepteurs (pas d'espace concepteurs en démonstration).
 
 ## Assistant IA (versions 0.13 / 0.13.1) — À CONFIGURER

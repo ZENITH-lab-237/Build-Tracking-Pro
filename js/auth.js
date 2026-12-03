@@ -56,7 +56,7 @@ const DROITS = {
   voirTableauBord:    ['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'],
   voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
   voirMarges:         ['dg', 'daf', 'comptable'],             // marges et montant du marché : sensibles
-  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
+  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'responsable_materiel'],
   voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
   exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
   // Chantiers et budget
@@ -65,6 +65,7 @@ const DROITS = {
   modifierBudget:     ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   supprimerBudget:    ['dg'],
   modifierAvancement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier'],
+  planifierEtapes:    ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   saisirDepense:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_materiel'],
   // Achats et stocks
   voirAchatsStocks:   ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse'],
@@ -542,4 +543,40 @@ export async function verifierMotDePasse(motDePasse) {
   const u = utilisateur && await db.lire('utilisateurs', utilisateur.id);
   if (!u?.mdp) return false;
   return egal(await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations), u.mdp.hash);
+}
+
+/**
+ * Profil relu sur le serveur (v0.15) : le compte local prend le rôle, la fonction et les chantiers
+ * décidés par la direction (ce sont eux qui décident de ce que les écrans montrent).
+ * Renvoie true si quelque chose a changé.
+ */
+export async function appliquerProfilServeur(p) {
+  if (!utilisateur || !p || p.local_id !== utilisateur.id) return false;
+  const chantiers = [...(p.chantiers || [])].sort();
+  const change = p.role !== utilisateur.role || (p.fonction || '') !== (utilisateur.fonction || '')
+    || p.nom !== utilisateur.nom || JSON.stringify(chantiers) !== JSON.stringify([...(utilisateur.chantiers || [])].sort());
+  if (!change) return false;
+  const u = await db.lire('utilisateurs', utilisateur.id) || utilisateur;
+  utilisateur = { ...u, role: p.role, fonction: p.fonction, nom: p.nom, chantiers: p.chantiers || [] };
+  await db.ecrire('utilisateurs', utilisateur);
+  return true;
+}
+
+/** Poste affiché d'une personne : sa fonction, sinon le libellé de son rôle (v0.15) */
+export const posteDe = (u) => (u ? (u.fonction || ROLES[u.role]?.libelle || '') : '');
+
+/**
+ * Auteur enregistré DANS le document (rapport, signalement...) au moment de la saisie (v0.15) :
+ * son nom et son poste restent lisibles sur tous les téléphones, même ceux qui n'ont pas la
+ * liste des comptes, et même si la personne change de poste plus tard.
+ */
+export function signature(u = utilisateur) {
+  return { auteurId: u?.id, auteurNom: u?.nom || '', auteurPoste: posteDe(u) };
+}
+
+/** « Nom — Poste » de l'auteur d'un document (anciens documents : retrouvé dans les comptes) */
+export function auteurDe(doc, utilisateurs = [], champ = 'auteurId') {
+  const u = utilisateurs.find((x) => x.id === doc?.[champ]);
+  if (champ !== 'auteurId') return { nom: u?.nom || '—', poste: posteDe(u) };
+  return { nom: doc?.auteurNom || u?.nom || '—', poste: doc?.auteurPoste || posteDe(u) };
 }

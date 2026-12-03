@@ -48,6 +48,8 @@ export async function afficher(conteneur, { query }) {
   const article = (id) => articles.find((a) => a.id === id);
   const nomUtil = (id) => utilisateurs.find((u) => u.id === id)?.nom || '—';
   const montantEstime = (d) => d.quantite * d.prixUnitaireEstime;
+  // v0.15 : sans accès au budget (magasinier...), aucun montant n'est affiché : gestion du stock seulement
+  const voirMontants = auth.peut('voirBudget');
 
   /** Boutons disponibles selon le statut de la demande et le rôle */
   function boutonsActions(d) {
@@ -98,7 +100,7 @@ export async function afficher(conteneur, { query }) {
           </div>
           <div class="mini-chiffres">
             <div><small>Quantité</small><strong>${nombre(d.quantite)} ${esc(a?.unite || '')}</strong></div>
-            <div><small>Montant estimé</small><strong>${fcfa(montantEstime(d))}</strong></div>
+            ${voirMontants ? `<div><small>Montant estimé</small><strong>${fcfa(montantEstime(d))}</strong></div>` : ''}
           </div>
           <p class="meta">${icone('chantier', 14)}${esc(nomChantier(d.chantierId))}</p>
           <p class="meta">Demandée par ${esc(nomUtil(d.creePar))} le ${dateFr(d.creeLe)}${d.validePar ? ` · ${d.statut === 'refusee' ? 'refusée' : 'validée'} par ${esc(nomUtil(d.validePar))}` : ''}</p>
@@ -106,7 +108,7 @@ export async function afficher(conteneur, { query }) {
           ${d.motifRefus ? `<p class="citation citation-critique">Motif du refus : ${esc(d.motifRefus)}</p>` : ''}
           ${d.statut === 'livree' ? `
             <p class="citation ${ecart !== 0 ? 'citation-critique' : 'citation-ok'}">
-              Reçu ${nombre(d.quantiteRecue)} ${esc(a?.unite || '')} à ${fcfa(d.prixUnitaireReel)} l'unité
+              Reçu ${nombre(d.quantiteRecue)} ${esc(a?.unite || '')}${voirMontants ? ` à ${fcfa(d.prixUnitaireReel)} l'unité` : ''}
               ${ecart !== 0 ? `— écart de ${ecart > 0 ? '+' : ''}${nombre(ecart)} par rapport à la commande` : '— conforme à la commande'}
               ${d.numeroBL ? ` · BL ${esc(d.numeroBL)}` : ''}
             </p>` : ''}
@@ -129,9 +131,12 @@ export async function afficher(conteneur, { query }) {
           </select></label>
         <div class="grille-2">
           <label class="champ"><span>Quantité</span><input type="number" name="quantite" id="dlg-qte" required min="0.01" step="any" inputmode="decimal"></label>
-          <label class="champ"><span>Prix unitaire estimé</span><input type="number" name="prixUnitaireEstime" id="dlg-prix" required min="0" step="1" inputmode="numeric"></label>
+          ${voirMontants ? `<label class="champ"><span>Prix unitaire estimé</span><input type="number" name="prixUnitaireEstime" id="dlg-prix" required min="0" step="1" inputmode="numeric"></label>`
+            // Sans accès aux montants : le prix de référence de l'article est repris (le valideur le voit)
+            : '<input type="hidden" name="prixUnitaireEstime" id="dlg-prix" value="0">'}
         </div>
-        <label class="champ"><span>Poste de budget</span><select name="ligneBudgetId" id="dlg-ligne" required></select></label>
+        ${voirMontants ? '<label class="champ"><span>Poste de budget</span><select name="ligneBudgetId" id="dlg-ligne" required></select></label>'
+          : '<p class="aide">Le poste de budget et le prix seront vérifiés par la personne qui valide la demande.</p>'}
         <label class="champ"><span>Fournisseur proposé (facultatif)</span><input name="fournisseur" maxlength="100"></label>
         <div class="segmente" role="radiogroup" aria-label="Urgence">
           <label><input type="radio" name="urgence" value="normal" checked><span>Normal</span></label>
@@ -147,13 +152,14 @@ export async function afficher(conteneur, { query }) {
         const prix = dlg.querySelector('#dlg-prix');
         // Les postes de budget proposés dépendent du chantier choisi
         const majLignes = () => {
+          if (!ligne) return;
           const lignes = lignesBudget.filter((l) => l.chantierId === chantier.value);
           ligne.innerHTML = options(lignes, lignes.find((l) => l.lot === 'gros_oeuvre')?.id, 'id', 'libelle');
         };
         // Total estimé pendant la saisie
         const majTotal = () => {
           const total = Number(qte.value || 0) * Number(prix.value || 0);
-          dlg.querySelector('#dlg-total').textContent = total ? `Total estimé : ${fcfa(total)}` : '';
+          dlg.querySelector('#dlg-total').textContent = total && voirMontants ? `Total estimé : ${fcfa(total)}` : '';
         };
         chantier.addEventListener('change', majLignes);
         // Le prix de référence de l'article est proposé automatiquement
@@ -168,7 +174,7 @@ export async function afficher(conteneur, { query }) {
     // NB : avec plusieurs téléphones hors ligne, deux demandes pourraient recevoir le même
     // numéro. Avec Firebase, le numéro définitif sera attribué par le serveur.
     await store.enregistrer('demandesAchat', {
-      numero, chantierId: v.chantierId, articleId: v.articleId, ligneBudgetId: v.ligneBudgetId,
+      numero, chantierId: v.chantierId, articleId: v.articleId, ligneBudgetId: v.ligneBudgetId || '',
       quantite: Number(v.quantite), prixUnitaireEstime: Number(v.prixUnitaireEstime),
       fournisseur: v.fournisseur.trim(), urgence: v.urgence, commentaire: v.commentaire.trim(), statut: 'en_attente',
     }, `Demande d'achat ${numero} créée`);
@@ -226,7 +232,9 @@ export async function afficher(conteneur, { query }) {
             <p class="aide">Commandé : <strong>${nombre(d.quantite)} ${esc(a?.unite || '')}</strong> de ${esc(a?.nom || '')}. Comptez ce qui est réellement livré.</p>
             <div class="grille-2">
               <label class="champ"><span>Quantité reçue</span><input type="number" name="quantite" required min="0.01" step="any" inputmode="decimal" value="${d.quantite}"></label>
-              <label class="champ"><span>Prix unitaire facturé</span><input type="number" name="prix" required min="0" step="1" inputmode="numeric" value="${d.prixUnitaireEstime}"></label>
+              ${voirMontants ? `<label class="champ"><span>Prix unitaire facturé</span><input type="number" name="prix" required min="0" step="1" inputmode="numeric" value="${d.prixUnitaireEstime}"></label>`
+                // Sans accès aux montants : prix estimé repris, corrigé si besoin par la comptabilité
+                : `<input type="hidden" name="prix" value="${d.prixUnitaireEstime}">`}
             </div>
             <label class="champ"><span>N° du bon de livraison</span><input name="bl" maxlength="50"></label>`,
         });

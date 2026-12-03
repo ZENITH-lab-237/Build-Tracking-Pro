@@ -25,11 +25,12 @@ import { icone } from './icones.js';
 import { toast } from './utils.js';
 import { codeCourant } from './plateforme.js';
 import * as serveur from './serveur.js';
+import * as auth from './auth.js';
 
 const CLE_SIMULATION = 'btp_simuler_hors_ligne';
 /** Collections gardées sur le serveur (la messagerie a son propre circuit, le journal reste local) */
 export const COLLECTIONS_SERVEUR = ['parametres', 'chantiers', 'marges', 'lignesBudget', 'depenses', 'articles',
-  'mouvementsStock', 'demandesAchat', 'rapports', 'signalements'];
+  'mouvementsStock', 'demandesAchat', 'rapports', 'signalements', 'etapes'];
 const LOT = 200; // documents reçus par requête
 let envoiEnCours = false;
 let relance = false;
@@ -81,6 +82,8 @@ export async function synchroniser() {
   try {
     await premiereCopieSiBesoin();
     await envoyerFile();
+    await verifierMesDroits();
+    await actualiserComptes();
     await recevoir();
     localStorage.setItem('btp_derniere_synchro', new Date().toISOString());
   } catch (err) {
@@ -185,6 +188,57 @@ async function recevoir() {
 }
 
 /**
+ * Droits du compte changés par la direction (v0.15) : affectation à un chantier, changement de rôle...
+ * Le compte local est mis à jour et la réception repart de zéro : les documents devenus visibles
+ * (même anciens) arrivent, ceux qui ne le sont plus sont retirés du téléphone.
+ */
+async function verifierMesDroits() {
+  const p = await serveur.rechargerProfil();
+  if (!p) return;
+  const cle = `btp_droits_sync_${codeCourant()}`;
+  const signature = JSON.stringify([p.role, [...(p.chantiers || [])].sort()]);
+  const avant = localStorage.getItem(cle);
+  const compteChange = await auth.appliquerProfilServeur(p);
+  if (avant !== signature) {
+    // (avant = null : première vérification sur ce téléphone, on recharge tout une fois par prudence)
+    localStorage.removeItem(cleCurseur());
+    localStorage.setItem(cle, signature);
+  }
+  if (compteChange) {
+    toast('Vos chantiers ou votre rôle ont été mis à jour par la direction.', 'info');
+    window.dispatchEvent(new CustomEvent('btp:donnees-serveur', { detail: { droits: true } }));
+  }
+}
+
+/** Le compte connecté gère-t-il les comptes ou les équipes ? (il a alors besoin de la liste à jour) */
+const gereLesComptes = () => auth.peut('gererComptes') || auth.peut('gererEquipes');
+
+/**
+ * Liste des comptes de l'entreprise relue sur le serveur (v0.15), pour la direction (DG, directeurs) :
+ * chaque téléphone gardait sa propre copie, et une affectation faite ailleurs (ou un retrait) pouvait
+ * être écrasée en renvoyant une liste périmée. Rôle, fonction, chantiers et état actif viennent du
+ * serveur ; l'empreinte du mot de passe gardée sur le téléphone n'est jamais touchée.
+ */
+async function actualiserComptes() {
+  if (!gereLesComptes()) return;
+  const { data, error } = await serveur.sb().from('profils')
+    .select('local_id, identifiant, nom, fonction, role, chantiers, actif').eq('entreprise_code', codeCourant());
+  if (error || !data) return;
+  let changes = 0;
+  for (const p of data) {
+    if (!p.local_id) continue;
+    const local = await db.lire('utilisateurs', p.local_id);
+    const apres = { ...(local || { id: p.local_id }), identifiant: p.identifiant, nom: p.nom, fonction: p.fonction || '',
+      role: p.role, chantiers: p.chantiers || [], actif: p.actif !== false };
+    const signature = (u) => JSON.stringify([u.identifiant, u.nom, u.fonction || '', u.role, [...(u.chantiers || [])].sort(), u.actif !== false]);
+    if (local && signature(local) === signature(apres)) continue;
+    await db.ecrire('utilisateurs', apres);
+    changes += 1;
+  }
+  if (changes) window.dispatchEvent(new CustomEvent('btp:donnees-serveur', { detail: { comptes: changes } }));
+}
+
+/**
  * Première synchronisation de l'entreprise : si le serveur ne contient encore AUCUN document,
  * le téléphone du Directeur général y copie les données déjà saisies (une seule fois).
  */
@@ -281,6 +335,13 @@ function ecouterServeur() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'documents', filter: `entreprise_code=eq.${codeCourant()}` }, () => {
       clearTimeout(minuterie);
       minuterie = setTimeout(synchroniser, 400); // plusieurs changements rapprochés = une seule réception
+    })
+    // Son propre profil modifié par la direction (chantiers, rôle) : on resynchronise tout de suite (v0.15) ;
+    // la direction suit aussi les profils de toute l'entreprise (liste des comptes à jour)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profils',
+      filter: gereLesComptes() ? `entreprise_code=eq.${codeCourant()}` : `user_id=eq.${serveur.monProfil()?.user_id}` }, () => {
+      clearTimeout(minuterie);
+      minuterie = setTimeout(synchroniser, 400);
     })
     .subscribe();
 }

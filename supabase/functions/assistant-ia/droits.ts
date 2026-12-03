@@ -1,5 +1,5 @@
 /**
- * Droits par rôle pour l'assistant IA (version 0.14).
+ * Droits par rôle pour l'assistant IA (versions 0.14 et 0.15).
  *
  * COPIE de DROITS et SEUILS_VALIDATION de js/auth.js (mêmes règles que les écrans et que le serveur,
  * migration 0007) : à modifier EN MÊME TEMPS que js/auth.js. Le test tests/local-assistant-droits.test.js
@@ -13,7 +13,7 @@ export const DROITS: Record<string, string[]> = {
   voirTableauBord:    ['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'],
   voirTousChantiers:  ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'responsable_achats', 'qhse'],
   voirMarges:         ['dg', 'daf', 'comptable'],
-  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel'],
+  voirBudget:         ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'responsable_materiel'],
   voirHistorique:     ['dg', 'daf', 'comptable', 'developpeur', 'concepteur'],
   exporter:           ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'responsable_achats'],
   creerChantier:      ['dg', 'directeur_technique'],
@@ -21,6 +21,7 @@ export const DROITS: Record<string, string[]> = {
   modifierBudget:     ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   supprimerBudget:    ['dg'],
   modifierAvancement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier'],
+  planifierEtapes:    ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur'],
   saisirDepense:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_materiel'],
   voirAchatsStocks:   ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'responsable_achats', 'magasinier', 'responsable_materiel', 'qhse'],
   creerDemandeAchat:  ['conducteur', 'chef_chantier', 'magasinier', 'responsable_achats', 'responsable_materiel', 'directeur_travaux', 'directeur_technique'],
@@ -57,7 +58,8 @@ const ACTIONS: Record<string, string> = {
   voirHistorique: 'voir l\'historique (qui a fait quoi)', exporter: 'exporter les données',
   creerChantier: 'créer un chantier', gererEquipes: 'affecter les équipes aux chantiers',
   modifierBudget: 'modifier le budget d\'un chantier', supprimerBudget: 'supprimer une ligne de budget',
-  modifierAvancement: 'modifier l\'avancement d\'un chantier', saisirDepense: 'saisir une dépense',
+  modifierAvancement: 'modifier l\'avancement d\'un chantier (et de ses étapes)',
+  planifierEtapes: 'planifier les étapes de construction (ajouter, pondérer, dater)', saisirDepense: 'saisir une dépense',
   voirAchatsStocks: 'voir les achats et le stock', creerDemandeAchat: 'créer une demande d\'achat',
   validerAchat: 'valider une demande d\'achat', passerCommande: 'passer une commande (bon de commande)',
   receptionner: 'réceptionner une livraison', mouvementStock: 'saisir des entrées / sorties de stock',
@@ -69,7 +71,7 @@ const ACTIONS: Record<string, string> = {
 
 export const peut = (role: string, action: string) => (DROITS[action] || []).includes(role);
 
-const fcfa = (n: number) => `${n.toLocaleString('fr-FR').replace(/ | /g, ' ')} FCFA`;
+const fcfa = (n: number) => `${n.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} FCFA`;
 
 /** Fiche du rôle donnée à l'IA : ce que la personne peut faire, ne peut pas faire, et qui le peut */
 export function ficheRole(role: string, nbChantiersAffectes: number): string {
@@ -90,11 +92,11 @@ export function ficheRole(role: string, nbChantiersAffectes: number): string {
   ].join('\n');
 }
 
-/** Ton à adopter selon le poste */
+/** Ton à adopter selon le poste (v0.15 : interprète et guide, jamais donneur de leçons) */
 export function ton(role: string): string {
   if (['dg', 'daf', 'comptable', 'directeur_technique', 'directeur_travaux'].includes(role)) {
-    return 'Ton : synthèse de direction (enjeux financiers, risques, décisions à prendre), chiffres clés d\'abord.';
+    return 'Ton : interlocuteur de direction. Constats chiffrés et interprétation, neutres et concis ; aucune injonction ni leçon ; la décision lui appartient.';
   }
   if (['developpeur', 'concepteur'].includes(role)) return 'Ton : technique et précis (compte de maintenance de l\'application).';
-  return 'Ton : très simple et concret, phrases courtes, actions du terrain (ce qu\'il faut faire aujourd\'hui sur le chantier).';
+  return 'Ton : très simple et concret, phrases courtes : ce que les données signalent sur le chantier et où le faire dans l\'application.';
 }

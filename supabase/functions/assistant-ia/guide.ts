@@ -1,5 +1,5 @@
 /**
- * Guide d'utilisation de Build Tracking Pro donné à l'assistant IA (version 0.13).
+ * Guide d'utilisation de Build Tracking Pro donné à l'assistant IA (versions 0.13 à 0.15).
  * C'est sa SEULE source pour répondre aux questions « comment faire » : le tenir à jour
  * quand un écran ou une règle change (sinon l'assistant donnera de mauvaises indications).
  * Ce texte ne contient aucune donnée d'entreprise : il est identique pour tout le monde
@@ -28,7 +28,9 @@ maintenant » dans « Mon compte »). Montants en FCFA.
   ou code de l'application d'authentification pour rouvrir l'application ; mot de passe redemandé au moins
   tous les 7 jours et après « Se déconnecter ». 5 erreurs de PIN : PIN effacé.
 - Plus de 72 heures sans connexion au serveur : il faut se connecter une fois avec du réseau.
-- « Se déconnecter » efface les données de l'entreprise du téléphone si tout a été envoyé au serveur.
+- « Se déconnecter » : avec une connexion rapide choisie, l'application se verrouille (PIN, empreinte ou code
+  pour revenir). « Déconnexion complète » (ou sans connexion rapide) : mot de passe redemandé et données de
+  l'entreprise effacées du téléphone si tout a été envoyé au serveur.
 
 ## Les rôles (chacun ne voit que ce qui le concerne)
 - Direction : DG, DAF, comptable (tableau de bord, marges, historique), secrétaire de direction.
@@ -37,16 +39,24 @@ maintenant » dans « Mon compte »). Montants en FCFA.
 - Logistique : responsable des achats, magasinier, responsable du matériel.
 - Les chefs de chantier, conducteurs, magasiniers et équipes ne voient que LEURS chantiers.
 - Les marges et le montant du marché ne sont visibles que par le DG, le DAF et le comptable.
+- Le magasinier gère le stock (entrées, sorties, réceptions, articles) mais ne voit ni le budget, ni les
+  dépenses, ni les montants des achats.
 
 ## Écrans
 - Tableau de bord (DG, DAF, comptable, directeurs) : situation de tous les chantiers, budget engagé,
   dépensé, alertes. Un chantier « en orange / rouge » dépense plus vite qu'il n'avance : le pourcentage
   du budget consommé dépasse le pourcentage d'avancement. Bouton « Exporter ».
-- Chantiers → un chantier : onglets avancement, budget (lots et lignes du DQE), dépenses, équipe.
+- Chantiers → « Nouveau chantier » (DG, directeur technique) : nom, client, ville, dates ; les étapes types
+  de construction sont proposées.
+- Chantiers → un chantier : onglets budget (lots et lignes du DQE), dépenses, étapes, rapports, infos et équipe.
   Créer un chantier : DG ou directeur technique. Modifier le budget : DG, directeurs, conducteur.
   Modifier l'avancement : DG, directeurs, conducteur, chef de chantier.
   Saisir une dépense : DG, DAF, comptable, secrétaire, directeur des travaux, conducteur, chef de chantier,
   responsable du matériel. Chaque dépense est rattachée à une ligne de budget.
+- Étapes de construction (onglet Étapes) : chaque étape a un poids (% du chantier), des dates et un avancement ;
+  l'avancement du chantier est CALCULÉ (moyenne pondérée). Une étape dont la date de fin est passée sans être
+  terminée est « en retard ». Planifier (ajouter, pondérer, dater, supprimer) : DG, directeur technique,
+  directeur des travaux, conducteur. Faire avancer une étape : aussi le chef de chantier.
 - Achats : circuit d'une demande d'achat (DA) : « en attente » → « validée » ou « refusée » → « commandée »
   (bon de commande) → « livrée » (réception). Créée par conducteur, chef de chantier, magasinier,
   responsable des achats, responsable du matériel, directeurs.
@@ -57,7 +67,8 @@ maintenant » dans « Mon compte »). Montants en FCFA.
 - Stock : entrées et sorties par chantier et par article ; un article passe en alerte sous son seuil.
   Mouvements : magasinier, chef de chantier, responsable du matériel. Articles : responsable des achats,
   magasinier, DG.
-- Rapports journaliers : chef de chantier, conducteur, directeur des travaux, QHSE. Contenu : météo, effectif,
+- Rapports journaliers (nom et poste de l'auteur affichés ; toucher une photo pour l'agrandir) : chef de chantier,
+  conducteur, directeur des travaux, QHSE. Contenu : météo, effectif,
   travaux du jour, problèmes, sécurité (casques, EPI), photos, position GPS. Un rapport par chantier et par jour.
 - Signalements : un problème sur le chantier (matériel, sécurité, qualité…) avec urgence et photos.
   Créés par l'équipe, chef de chantier, conducteur, magasinier, responsable du matériel, QHSE, directeur des
@@ -74,7 +85,8 @@ maintenant » dans « Mon compte »). Montants en FCFA.
 - Assistant IA : cet assistant. Il explique les chiffres et l'utilisation ; il ne modifie jamais rien.
 
 ## Problèmes fréquents
-- « Je ne vois pas un chantier » : il faut être affecté au chantier (demander au DG ou au directeur des travaux).
+- « Je ne vois pas un chantier » : il faut être affecté au chantier (demander au DG ou au directeur des travaux) ;
+  après l'affectation, il apparaît automatiquement (réseau nécessaire).
 - « Je ne peux pas valider une demande » : montant au-dessus de votre seuil, ou rôle non autorisé.
 - « Ma saisie n'apparaît pas chez les autres » : vérifier le réseau puis « Synchroniser maintenant » (Mon compte).
 - « Modification refusée par le serveur » : la règle (droit, seuil, circuit d'achat) ne le permet pas ;

@@ -1061,3 +1061,32 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .assistant-saisie textarea { flex: 1; resize: none; border: 1px solid var(--filet); border-radius: 12px; padding: 9px 12px; font: inherit; background: var(--fond, transparent); color: inherit; }
 .assistant-saisie .btn { padding: 0 14px; }
 .assistant-note { margin: 0; padding: 0 14px 10px; font-size: .72rem; color: var(--texte-doux, #6b7280); }
+
+/* Visionneuse de photos plein écran (v0.15) */
+.visionneuse { position: fixed; inset: 0; z-index: 900; background: rgba(5, 10, 18, .96); color: #fff; display: flex; flex-direction: column; }
+.visionneuse-haut { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px 16px; }
+.visionneuse-titre { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visionneuse-compteur { font-size: .9rem; opacity: .8; }
+.visionneuse-cadre { flex: 1; display: grid; place-items: center; padding: 8px; overflow: auto; touch-action: pinch-zoom; }
+.visionneuse-cadre img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; user-select: none; }
+.visionneuse-bouton { width: 46px; height: 46px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: rgba(255,255,255,.12); color: #fff; }
+.visionneuse-bouton:hover, .visionneuse-bouton:focus-visible { background: rgba(255,255,255,.24); outline: 2px solid #fff; }
+.visionneuse-prec, .visionneuse-suiv { position: absolute; top: 50%; transform: translateY(-50%); }
+.visionneuse-prec { left: 10px; }
+.visionneuse-suiv { right: 10px; }
+.vignette-btn { padding: 0; border: 0; background: none; cursor: zoom-in; display: block; border-radius: 10px; overflow: hidden; }
+.vignette-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* Poste de l'auteur (v0.15) */
+.poste { font-weight: 500; color: var(--texte-doux, #6b7280); }
+
+/* Étapes de construction (v0.15) */
+.liste-etapes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.etape { border: 1px solid var(--filet); border-radius: 14px; padding: 12px 14px; background: var(--surface); }
+.etape-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.etape .meta { margin: 4px 0 8px; }
+.etape-avancement { display: flex; align-items: center; gap: 10px; }
+.etape-avancement .jauge { flex: 1; }
+.etape-pct { font-weight: 700; min-width: 3.2em; text-align: right; }
+.etape .actions-carte { margin-top: 10px; }
