@@ -80,6 +80,10 @@ const DROITS = {
   creerSignalement:   ['equipe', 'chef_chantier', 'conducteur', 'magasinier', 'responsable_materiel', 'qhse', 'directeur_travaux'],
   traiterSignalement: ['dg', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse'],
   // Administration et maintenance
+  voirDocuments:      ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'equipe'],
+  gererDocuments:     ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux'],
+  deposerDocumentsChantier: ['conducteur', 'chef_chantier', 'qhse'],
+  supprimerDocuments: ['dg'],
   gererComptes:       ['dg', 'developpeur', 'concepteur'],
   gererEntreprise:    ['developpeur'],                          // nom, logo, couleurs de l'entreprise
   maintenance:        ['developpeur', 'concepteur'],            // console technique

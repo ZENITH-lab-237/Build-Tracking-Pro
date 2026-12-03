@@ -1099,3 +1099,20 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .liste-alertes-defilante { max-height: min(56vh, 460px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px;
   scrollbar-width: thin; border-radius: var(--rayon-petit); }
 .liste-alertes-defilante:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Documents de l'entreprise (v0.17) */
+.fil-ariane { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .95rem; }
+.fil-ariane a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: none; font-weight: 600; }
+.recherche-docs { display: flex; gap: 8px; margin: 12px 0; }
+.recherche-docs input { flex: 1; border: 1px solid var(--filet); border-radius: 12px; padding: 10px 12px; font: inherit; background: var(--surface); color: inherit; }
+.liste-docs { list-style: none; margin: 0; padding: 4px 0; }
+.doc { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--filet); align-items: center; }
+.doc:last-child { border-bottom: 0; }
+.doc-nom { display: flex; align-items: center; gap: 10px; color: var(--texte); text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; min-width: 0; }
+.doc-nom strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-nom svg { color: var(--accent); flex: none; }
+.doc .meta { grid-column: 1; font-size: .82rem; }
+.doc-acces { grid-column: 1; }
+.doc-actions { grid-column: 2; grid-row: 1 / span 3; display: flex; gap: 4px; }
+.case-danger span { color: var(--critique); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

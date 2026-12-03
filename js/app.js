@@ -47,6 +47,7 @@ import * as vueEntreprise from './views/entreprise.js';
 import * as vueMaintenance from './views/maintenance.js';
 import * as vuePlateforme from './views/plateforme.js';
 import * as vueParametres from './views/parametres.js';
+import * as vueDocuments from './views/documents.js';
 
 /**
  * Table des routes.
@@ -72,6 +73,7 @@ const ROUTES = [
   { motif: 'entreprise', vue: vueEntreprise, titre: 'Profil de l\'entreprise', droit: 'gererEntreprise' },
   { motif: 'maintenance', vue: vueMaintenance, titre: 'Maintenance', droit: 'maintenance' },
   { motif: 'plateforme', vue: vuePlateforme, titre: 'Espace concepteurs', droit: 'gererPlateforme' },
+  { motif: 'documents', vue: vueDocuments, titre: 'Documents', droit: 'voirDocuments' },
   { motif: 'parametres', vue: vueParametres, titre: 'Mon compte' },
   { motif: 'parametres/double-auth', vue: vueDoubleAuth, titre: 'Double authentification' },
 ];
@@ -93,6 +95,7 @@ const MENU = [
   { chemin: 'rapports', icone: 'rapport', texte: 'Rapports journaliers', court: 'Rapports', visible: (u) => !technique(u) },
   { chemin: 'messagerie', icone: 'message', texte: 'Messagerie', court: 'Messages', visible: () => true },
   { chemin: 'signalements', icone: 'cloche', texte: 'Signalements', court: 'Signaler', visible: (u) => !technique(u) },
+  { chemin: 'documents', icone: 'document', texte: 'Documents', court: 'Documents', visible: (u) => auth.peut('voirDocuments', u) },
   { chemin: 'historique', icone: 'historique', texte: 'Historique', court: 'Historique', visible: (u) => auth.peut('voirHistorique', u) },
   { chemin: 'comptes', icone: 'utilisateurs', texte: 'Comptes utilisateurs', court: 'Comptes', visible: (u) => auth.peut('gererComptes', u) },
   { chemin: 'entreprise', icone: 'entreprise', texte: 'Entreprise', court: 'Entreprise', visible: (u) => auth.peut('gererEntreprise', u) },
