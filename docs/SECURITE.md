@@ -1,7 +1,43 @@
-# Sécurité de Build Tracking Pro (état de la version 0.19)
+# Sécurité de Build Tracking Pro (état de la version 0.20)
 
 Ce document résume ce qui protège l'application et les données, après les corrections de l'audit
 de sécurité du 30 novembre 2026. Il dit aussi clairement **ce qui reste à faire** et par qui.
+
+## 0. Audit « 20 points » du 26 décembre 2026 (version 0.20)
+
+Contrôle des 20 mesures de base d'une application en ligne. Détail et preuves : `docs/Audit_securite_20_points.pdf`
+(généré par `scripts/generer-pdf-audit.py`).
+
+| # | Mesure | État | Ce qui protège (ou ce qui a été corrigé) |
+|---|---|---|---|
+| 1 | Clés API dans .env | ✅ | Aucune clé secrète dans l'application : elles sont dans les secrets des fonctions Supabase et de GitHub |
+| 2 | .env dans .gitignore | ✅ | `.env`, `.env.*` et `prive/` ignorés ; **contrôle automatique ajouté** (aucun .env suivi par Git) |
+| 3 | Limite d'essais à la connexion | ✅ | Anti-robot exigé par le serveur (production), limites par adresse IP de Supabase, 20 essais / 10 min sur le code entreprise, blocage 5 min après 5 erreurs sur l'appareil |
+| 4 | RLS activée | ✅ | Toutes les tables (vérifié : aucune sans RLS) |
+| 5 | Mots de passe hachés | ✅ | bcrypt (Supabase), PBKDF2 100 000 tours sur l'appareil, PIN haché |
+| 6 | Droits vérifiés côté serveur | ✅ | Règles RLS + fonctions qui refusent (testé par les tests « serveur ») |
+| 7 | Clé publique côté client | ✅ | Seules les clés « publishable » sont dans l'application |
+| 8 | HTTPS partout | ✅ | GitHub Pages et Supabase redirigent vers HTTPS ; CSP `upgrade-insecure-requests` ; HSTS prêt (`_headers`) |
+| 9 | Sessions qui expirent | 🔧 corrigé | **Avant : les sessions du serveur n'expiraient jamais** (18 sessions d'un mois encore valables). Maintenant : fermées après 7 jours ou 72 h sans usage (tâche pg_cron toutes les 15 min) ; l'application redemande le mot de passe |
+| 10 | Saisies validées | ✅ | Fonctions serveur (formats, longueurs), textes échappés, CSP |
+| 11 | Taille maximale des envois | ✅ | 10 Mo (messagerie), 25 Mo (documents) imposés par le stockage ; photos réduites |
+| 12 | Type de fichier vérifié | 🔧 corrigé | **Avant : seulement l'extension.** Maintenant : la signature du contenu est contrôlée (programme renommé en .pdf refusé) |
+| 13 | CORS configuré | 🔧 corrigé | « serveurs-appel » acceptait toutes les adresses (`*`) ; la production acceptait localhost. Corrigé (sauf `assistant-ia` : localhost encore accepté en production, risque faible car session obligatoire ; à corriger à son prochain déploiement) |
+| 14 | Erreurs détaillées coupées | 🔧 corrigé | Les messages techniques de la base ne sont plus affichés (`messageServeur`) |
+| 15 | console.log propres | ✅ | Aucun console.log ; **contrôle automatique ajouté** |
+| 16 | Message d'erreur unique | 🔧 corrigé | Même phrase pour identifiant inconnu, mot de passe faux ou compte bloqué |
+| 17 | Webhooks signés | — | Sans objet : aucun webhook entrant (jetons anti-robot vérifiés par le serveur) |
+| 18 | Dépendances à jour | 🔧 corrigé | supabase-js 2.119.2 → 2.121.0 (application et fonctions) ; Dependabot pour GitHub Actions |
+| 19 | E-mail confirmé | 🔧 corrigé | Pas d'e-mail réel (comptes créés par la direction). **Trouvé : l'inscription libre était ouverte** sur les deux serveurs. La base refuse maintenant tout compte qui ne vient pas de la fonction `gerer-comptes` (testé) |
+| 20 | Sauvegarde automatique | ✅ | Sauvegarde chiffrée chaque nuit (Cloudflare R2), toutes réussies |
+
+**À faire par les concepteurs (2 minutes)** : dans Supabase (production ET démonstration), Authentication →
+Sign In / Providers → désactiver « Allow new users to sign up » (double protection) ; sur la démonstration,
+supprimer la fonction d'essai `essai-inscription` (Edge Functions). Prochain déploiement de `assistant-ia` :
+mêmes corrections CORS et bibliothèques à jour (le code du dépôt sera alors mis à jour).
+
+**Dépendances** : une fois par mois, comparer `js/vendor/supabase.js` et les `npm:@supabase/supabase-js@…` des
+fonctions avec la dernière version (`npm view @supabase/supabase-js version`), mettre à jour, relancer les tests.
 
 ## 1. Où sont les données
 

@@ -1,0 +1,13 @@
+# Mises à jour automatiques des dépendances (audit 0.20, point « dépendances à jour »).
+# Dependabot (gratuit) ouvre une demande de modification quand une nouvelle version existe.
+# La bibliothèque Supabase de l'application (js/vendor/supabase.js) et celle des fonctions serveur
+# (npm:@supabase/supabase-js@x.y.z dans supabase/functions) se mettent à jour À LA MAIN :
+# voir « Dépendances » dans docs/SECURITE.md (vérification une fois par mois).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Dépendances"

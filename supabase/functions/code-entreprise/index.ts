@@ -1,5 +1,5 @@
 /**
- * Fonction serveur "code-entreprise" (Supabase Edge Function, Deno) — version 0.10.
+ * Fonction serveur "code-entreprise" (Supabase Edge Function, Deno) — version 0.20 (CORS : production limitée à l'adresse de l'application).
  *
  * Écran « code entreprise » : le code saisi existe-t-il ? Renvoie seulement le code, le sigle et
  * le type (jamais la raison sociale ni les comptes).
@@ -14,10 +14,14 @@
  * Appelable sans être connecté (verify_jwt = false), seulement depuis les adresses de l'application.
  * La fonction SQL n'est plus appelable directement par le téléphone (migration 0008).
  */
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
 const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
-  'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test').split(',').map((o) => o.trim());
+  // Audit 0.20 (CORS) : en PRODUCTION, seule l'adresse publique de l'application est acceptée ;
+  // les adresses de test (localhost...) ne sont permises que sur le serveur de DÉMONSTRATION.
+  ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
+    ? 'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 
 Deno.serve(async (req) => {
   const origine = req.headers.get('origin') || '';

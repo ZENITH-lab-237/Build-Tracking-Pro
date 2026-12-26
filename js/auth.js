@@ -277,7 +277,9 @@ export async function connecter(identifiant, motDePasse) {
   const id = String(identifiant || '').trim().toLowerCase();
   const comptes = await db.toutLire('utilisateurs');
   let u = comptes.find((c) => c.identifiant === id);
-  const messageGenerique = 'Identifiant ou mot de passe incorrect.';
+  // Audit 0.20 (« message d'erreur unique ») : la MÊME phrase pour un identifiant inconnu, un mot de passe
+  // faux ou un compte bloqué : un curieux ne peut pas savoir si un identifiant existe sur ce téléphone.
+  const messageGenerique = `Identifiant ou mot de passe incorrect, ou trop d'essais (accès bloqué ${DUREE_BLOCAGE_MS / 60000} minutes après ${MAX_ECHECS} erreurs).`;
 
   // Compte inconnu sur CET appareil (nouveau téléphone, compte créé ailleurs) : on demande au serveur.
   // S'il accepte, le compte est recopié sur l'appareil pour fonctionner ensuite sans réseau.
@@ -292,10 +294,9 @@ export async function connecter(identifiant, motDePasse) {
       throw new Error(messageGenerique);
     }
   }
-  if (u.actif === false) throw new Error('Ce compte est désactivé. Contactez la direction.');
   if (u.bloqueJusqua && Date.now() < u.bloqueJusqua) {
-    const minutes = Math.ceil((u.bloqueJusqua - Date.now()) / 60000);
-    throw new Error(`Trop d'essais. Compte bloqué encore ${minutes} min.`);
+    await tracerConnexion(u, false, id);
+    throw new Error(messageGenerique);
   }
 
   let calcule = await empreinte(motDePasse, u.mdp.sel, u.mdp.iterations);
@@ -314,10 +315,10 @@ export async function connecter(identifiant, motDePasse) {
       bloqueJusqua: bloque ? Date.now() + DUREE_BLOCAGE_MS : null,
     });
     await tracerConnexion(u, false, id);
-    throw new Error(bloque
-      ? `Trop d'essais. Compte bloqué ${DUREE_BLOCAGE_MS / 60000} minutes.`
-      : `${messageGenerique} (${MAX_ECHECS - echecs} essai(s) restant(s))`);
+    throw new Error(messageGenerique);
   }
+  // Compte désactivé : on ne le dit qu'à la personne qui connaît le bon mot de passe
+  if (u.actif === false) throw new Error('Ce compte est désactivé. Contactez la direction.');
 
   // Concepteur : la connexion au serveur est OBLIGATOIRE (pas d'accès hors ligne à l'espace
   // concepteurs). Le code de double authentification est demandé à l'écran suivant.
@@ -422,6 +423,8 @@ export async function restaurerSession() {
     if (!valide) { localStorage.removeItem(cleSession()); if (authentique) await serveur.deconnecter(); return null; }
     const p = await serveur.restaurer(codeCourant()); // session serveur gardée sur l'appareil (si réseau)
     if (p?.desactive) { await compteDesactive().catch(() => {}); return null; }
+    // Session fermée par le serveur (expirée, déconnexion « partout ») : mot de passe obligatoire (v0.20)
+    if (p?.expiree) { localStorage.removeItem(cleSession()); await serveur.deconnecter(); return null; }
     const dernier = serveur.dernierContact(codeCourant());
     if (!p && dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) { localStorage.removeItem(cleSession()); return null; }
     // Concepteur : sans session serveur valide, pas de reprise (nouvelle connexion en ligne obligatoire)
@@ -531,7 +534,7 @@ export async function deverrouiller(valeur = '') {
       // Code de l'application d'authentification : vérifié par le SERVEUR (réseau nécessaire)
       if (!navigator.onLine) throw new Error('Sans réseau, le code ne peut pas être vérifié : utilisez le mot de passe.');
       p = await serveur.restaurer(codeCourant());
-      if (!p || p.desactive) throw new Error('Session expirée sur le serveur : connectez-vous avec le mot de passe.');
+      if (!p || p.desactive || p.expiree) throw new Error('Session expirée sur le serveur : connectez-vous avec le mot de passe.');
       const facteur = await serveur.facteurConfigure();
       if (!facteur) throw new Error('Double authentification désactivée : connectez-vous avec le mot de passe.');
       await serveur.verifierCode(facteur.id, valeur);
@@ -544,6 +547,7 @@ export async function deverrouiller(valeur = '') {
   // Même règles qu'à la reprise d'une session : compte désactivé, 72 h sans serveur
   if (p === undefined) p = await serveur.restaurer(codeCourant());
   if (p?.desactive) { await compteDesactive().catch(() => {}); throw new Error('Ce compte est désactivé. Contactez la direction.'); }
+  if (p?.expiree) { await deconnecter(); throw new Error('Session expirée sur le serveur : connectez-vous avec le mot de passe.'); }
   const dernier = serveur.dernierContact(codeCourant());
   if (!p && dernier && Date.now() - dernier > DUREE_MAX_SANS_SERVEUR_MS) { await deconnecter(); throw new Error(MESSAGE_72H); }
   const session = JSON.parse(localStorage.getItem(cleSession()) || 'null');

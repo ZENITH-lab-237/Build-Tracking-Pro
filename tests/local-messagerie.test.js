@@ -62,7 +62,7 @@ const verif = (c, m) => { if (c) ok++; else { ko++; console.log('ÉCHEC :', m); 
   // Document PDF + photo
   await page.setInputFiles('#champ-fichiers', [
     { name: 'Devis ciment.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF') },
-    { name: 'plan.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK fake docx') },
+    { name: 'plan.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('docx factice')]) }, // vraie signature ZIP (v0.20)
   ]);
   await page.waitForSelector('#fil-pieces:not([hidden])');
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#5c940d'; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png').split(',')[1]; });
@@ -76,6 +76,10 @@ const verif = (c, m) => { if (c) ok++; else { ko++; console.log('ÉCHEC :', m); 
   await page.setInputFiles('#champ-fichiers', { name: 'virus.html', mimeType: 'text/html', buffer: Buffer.from('<script>alert(1)</script>') });
   await page.waitForTimeout(300);
   verif((await page.locator('#toasts').innerText()).includes('non accepté'), 'fichier .html refusé');
+  // v0.20 : un programme renommé en .pdf est refusé (contenu vérifié, pas seulement l'extension)
+  await page.setInputFiles('#champ-fichiers', { name: 'facture.pdf', mimeType: 'application/pdf', buffer: Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03]) });
+  await page.waitForTimeout(400);
+  verif((await page.locator('#toasts').innerText()).includes('programme Windows') && await page.locator('.piece-doc').count() === 2, 'programme déguisé en .pdf refusé');
   // Message vocal (faux micro)
   await page.click('#btn-micro'); await page.waitForSelector('#enregistrement:not([hidden])');
   await page.waitForTimeout(2200);
