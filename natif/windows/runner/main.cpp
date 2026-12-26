@@ -8,9 +8,12 @@
 // Build Tracking Pro pour Windows : une seule fenêtre à la fois (une deuxième ouverture remet la première devant).
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  // Sécurité : les DLL ne sont cherchées que dans les dossiers du système et de l'application
-  // (pas dans le dossier courant : protège contre une DLL piégée posée à côté d'un document).
-  ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  // Sécurité : une DLL n'est jamais cherchée dans le dossier courant (protège contre une DLL piégée
+  // posée à côté d'un document) ; le dossier de l'application est toujours consulté en premier.
+  // ⚠️ Ne PAS utiliser SetDefaultDllDirectories : Dart charge le cœur C avec
+  // LOAD_WITH_ALTERED_SEARCH_PATH, et Windows refuse alors ce chargement (erreur 87).
+  ::SetDllDirectoryW(L"");
+  ::SetSearchPathMode(BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT);
   HANDLE verrou = ::CreateMutexW(nullptr, TRUE, L"Local\\BuildTrackingPro.Instance");
   if (verrou != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existante = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Build Tracking Pro");
