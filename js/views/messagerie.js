@@ -30,6 +30,7 @@ import { peutEnvoyer, repartirDestinataires } from '../messagerie-regles.js';
 import * as appels from '../appels.js';
 import { entreprise } from '../entreprise.js';
 import { reduireImage } from '../images.js';
+import { verifierContenu } from '../fichiers-surs.js';
 import { icone } from '../icones.js';
 import { formulaire, information, confirmer } from '../ui.js';
 import { esc, toast, initiales, dateFr, dateHeureFr, aujourdhui, $$ } from '../utils.js';
@@ -820,6 +821,9 @@ export async function afficher(conteneur, { id, query }) {
       for (const f of [...e.target.files]) {
         try {
           const { type, genre } = msg.verifierFichier(f);
+          // Audit 0.20 : le CONTENU doit correspondre à l'extension (un programme renommé est refusé)
+          const probleme = await verifierContenu(f);
+          if (probleme) throw new Error(probleme);
           if (genre === 'image') {
             const blob = await (await fetch(await reduireImage(f, { tailleMax: 1600 }))).blob(); // photos réduites
             pieces.push({ nom: f.name, type: 'image/jpeg', taille: blob.size, genre, blob });

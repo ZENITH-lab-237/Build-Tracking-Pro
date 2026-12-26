@@ -22,7 +22,7 @@
 
 import * as db from './db.js';
 import { icone } from './icones.js';
-import { toast } from './utils.js';
+import { toast, messageServeur } from './utils.js';
 import { codeCourant } from './plateforme.js';
 import * as serveur from './serveur.js';
 import * as auth from './auth.js';
@@ -117,8 +117,8 @@ async function envoyerFile() {
     if (error) {
       // Refus du serveur (droits, règles métier, document invalide) : on annule sur le téléphone
       if (['42501', '22023', '23514', 'P0001'].includes(error.code)) {
-        refus.push(error.message);
-        await marquerEnvoye(op, error.message);
+        refus.push(messageServeur(error));
+        await marquerEnvoye(op, messageServeur(error));
         await restaurerDepuisServeur(op.collection, op.docId);
         continue;
       }

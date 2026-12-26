@@ -1,5 +1,6 @@
 /**
- * Fonction serveur "assistant-ia" (Supabase Edge Function, Deno) — versions 0.13 à 0.15.
+ * Fonction serveur "assistant-ia" (Supabase Edge Function, Deno) — versions 0.13 à 0.20.
+ * v0.20 : CORS resserré (production = adresses publiques seulement), bibliothèques à jour.
  * v0.15 : guide et interprète des données (pas de leçons, surtout à la direction) ; étapes de construction.
  *
  * Deux fournisseurs d'IA possibles (choisis selon les secrets présents) :
@@ -29,14 +30,18 @@
  *   - l'assistant n'a aucun outil : il ne peut rien modifier, il explique seulement ;
  *   - appels acceptés seulement depuis les adresses de l'application (CORS).
  */
-import Anthropic from 'npm:@anthropic-ai/sdk@1.16.0';
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 import { GUIDE } from './guide.ts';
 import { resumer } from './donnees.ts';
 import { ficheRole, ton, peut, LIBELLES_ROLES } from './droits.ts';
 
 const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
-  'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test').split(',').map((o) => o.trim());
+  // v0.20 : en PRODUCTION, seules les adresses publiques de l'application ; les adresses de test
+  // (localhost...) seulement sur le serveur de DÉMONSTRATION. Nouvelle adresse : Cloudflare Pages.
+  ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
+    ? 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 const MODELE = 'claude-opus-5-5';
 // Prix Claude Opus 5.5 en dollars par million de jetons (à revoir si le modèle ou les prix changent)
 const PRIX = { entree: 4, sortie: 20, cacheLu: 0.2, cacheEcrit: 5 };

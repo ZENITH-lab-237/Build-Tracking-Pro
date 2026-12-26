@@ -10,6 +10,8 @@
 import * as serveur from './serveur.js';
 import * as auth from './auth.js';
 import { codeCourant } from './plateforme.js';
+import { verifierContenu } from './fichiers-surs.js';
+import { messageServeur } from './utils.js';
 
 export const NIVEAUX = {
   tous: { texte: 'Tout le personnel', icone: 'equipe' },
@@ -30,7 +32,7 @@ const erreurLisible = (error) => {
   if (/row-level security|permission|42501/i.test(m + error?.code)) return 'Action non autorisée pour votre rôle.';
   if (/Payload too large|exceeded the maximum/i.test(m)) return 'Fichier trop volumineux (25 Mo au plus).';
   if (/mime type/i.test(m)) return 'Type de fichier non accepté.';
-  return m || 'Opération impossible pour le moment.';
+  return messageServeur(error, 'Opération impossible pour le moment.');
 };
 const verifier = ({ error }) => { if (error) throw new Error(erreurLisible(error)); };
 
@@ -100,6 +102,9 @@ export async function envoyer(fichier, parentId, acces = 'tous', chantierId = nu
   verifierReseau();
   if (fichier.size > TAILLE_MAX) throw new Error(`« ${fichier.name} » dépasse 25 Mo.`);
   if (!EXTENSIONS.test(fichier.name)) throw new Error(`« ${fichier.name} » : type de fichier non accepté.`);
+  // Audit 0.20 : le CONTENU doit correspondre à l'extension (un programme renommé en .pdf est refusé)
+  const probleme = await verifierContenu(fichier);
+  if (probleme) throw new Error(probleme);
   const { data: f, error } = await sb().from('fichiers').insert({
     entreprise_code: codeCourant(), parent_id: parentId || null, est_dossier: false, nom: fichier.name.slice(0, 120).replace(/[/\\]/g, '-'),
     acces, chantier_id: acces === 'chantier' ? chantierId : null, taille: fichier.size,

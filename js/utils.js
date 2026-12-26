@@ -151,3 +151,21 @@ export function options(liste, valeurChoisie, champValeur = 'id', champTexte = '
     .map((el) => `<option value="${esc(el[champValeur])}" ${el[champValeur] === valeurChoisie ? 'selected' : ''}>${esc(el[champTexte])}</option>`)
     .join('');
 }
+
+/**
+ * Phrase à afficher pour une erreur renvoyée par le serveur (audit 0.20, « erreurs détaillées coupées »).
+ * Nos fonctions serveur refusent avec des phrases écrites EXPRÈS pour les utilisateurs (« Montant au-dessus
+ * de votre seuil... ») : elles sont montrées telles quelles. Les messages TECHNIQUES de la base (noms de
+ * tables, de colonnes, de contraintes, extraits de requêtes) ne sont jamais affichés : phrase simple à la place.
+ */
+const TECHNIQUE = /relation|violates|constraint|column|table|function|syntax|null value|duplicate key|invalid input|permission denied|row-level|schema|operator|JSON|uuid|PGRST|postgres/i;
+export function messageServeur(error, parDefaut = 'Opération refusée par le serveur.') {
+  const code = String(error?.code || '');
+  const m = String(error?.message || '');
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Serveur injoignable : vérifiez la connexion.';
+  if (['P0001', '42501', '22023', '23514', '23503'].includes(code) && m && m.length <= 300 && !TECHNIQUE.test(m)) return m;
+  if (code === '42501' || /row-level security|permission denied/i.test(m)) return 'Action non autorisée pour votre rôle.';
+  if (code === '23505' || /duplicate key/i.test(m)) return 'Cet élément existe déjà.';
+  if (['23514', '22023', '22P02', '23502', '23503'].includes(code)) return 'Données refusées par le serveur (valeur non permise).';
+  return parDefaut;
+}

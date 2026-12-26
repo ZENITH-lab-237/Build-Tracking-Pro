@@ -19,7 +19,7 @@
 import * as store from './store.js';
 import * as serveur from './serveur.js';
 import * as auth from './auth.js';
-import { aujourdhui, nouvelId } from './utils.js';
+import { aujourdhui, nouvelId, messageServeur } from './utils.js';
 
 /** Taux de TVA au Cameroun (19,25 % = 17,5 % + 10 % de centimes additionnels communaux). Modifiable par le DG. */
 export const TVA_DEFAUT = 19.25;
@@ -121,7 +121,7 @@ export async function numeroter(type, pieceId) {
   if (serveur.sessionOuverte()) {
     if (!serveur.estConnecte()) throw new Error('Connexion au serveur nécessaire pour numéroter la pièce (numéros sans trou).');
     const { data, error } = await serveur.sb().rpc('numeroter_vente', { p_type: type, p_piece: pieceId });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(messageServeur(error, 'Numérotation impossible pour le moment.'));
     return data;
   }
   const annee = new Date().getFullYear();

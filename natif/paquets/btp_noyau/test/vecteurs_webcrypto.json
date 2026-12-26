@@ -1,0 +1,60 @@
+{
+  "note": "Vecteurs FICTIFS produits par Web Crypto (Node) selon js/e2e.js et js/auth.js",
+  "mdp": {
+    "motDePasse": "Chantier@Douala2026",
+    "sel": "tGMand5bq33U/2KVVqyXAA==",
+    "iterations": 600000,
+    "hash": "heZ4pyDLNgwWaLXfRtu2dTW9P6IiERJSAIXmMB+5o2Y="
+  },
+  "e2e": {
+    "destinataire": {
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "appareil": "appareil-test-1",
+      "d": "dLMbSNXE0g0_j4inA5wZEKtGB2e_UBRwvFjWz2HRhSo",
+      "x": "rL2Xu6QeaZyADEv9-jmWxX9W9TUWX4Cpw6aroe31iz8",
+      "y": "_kynfyVnoqmgpdkOwEQtmVnEH0KEHWvppjUj0AcydqE"
+    },
+    "texte": "6UEBG8OeOULN8voG5aX9XNicaS/LR4efFe2xf7YqbYyRcbnKPsH4Dq+ENztxJovyD87i53ufMKQhXO+J53Oz24bOSlDMxpD4ijlYOqe+kVhwrz/uS4iSm53wgGqBQ/nhrw==",
+    "chiffre": {
+      "v": 1,
+      "alg": "P256-HKDF-AESGCM",
+      "eph": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "D53pew6Glw4E78BxlW7n1MZwcpQiXDzCthdQejSMsUo",
+        "y": "-A3IX_7EM0r5S_t-y9keoflFaDLEl-FvIMXP2YhFjW4"
+      },
+      "iv": "a8kyt+OEIkmi2AM5",
+      "cles": {
+        "00000000-0000-4000-8000-000000000001/appareil-test-1": "FJ4a1w9c3wyY/+jB.VNVqHusZ+z0qoUrwgy9/mjPEmDXrlolpL7Wzp1Kgq4Xk3d33F0xbcnP8mHrufDmE"
+      }
+    },
+    "contenu": {
+      "t": "Livraison du ciment prévue demain à 7 h — chantier de Bonabéri. 🚚"
+    },
+    "fichier": {
+      "iv": "ft0kqaBc5JUnboZH",
+      "donnees": "Kgu0f0KC0J6x1MfNKkYqwtkPHC8RZ0j2kmeiO+hlV9A/d0Nn5w==",
+      "clair": "%PDF-1.7 devis fictif"
+    }
+  },
+  "codeSecurite": {
+    "cles": [
+      {
+        "user_id": "uuid-a",
+        "cle_publique": {
+          "x": "7U73XRRCKbsKOEltlHeaVbOX1LwA9T7JGzODuLjAqyI",
+          "y": "LWT6_0ZylUIvGW2mXE1HToKdUiw6r5dTMHIhJmhsPaE"
+        }
+      },
+      {
+        "user_id": "uuid-b",
+        "cle_publique": {
+          "x": "CL9jeTJlVF5IfRm3JyEierMkd1b4m2SKPjWpfuKCHjY",
+          "y": "L-4F6_ZIFMrkR5VwflkOS9K3aHfRZq430WHoDUV1_Ek"
+        }
+      }
+    ],
+    "code": "90505 38464 45488 10640 52061 70545 36014 65702 05081 48444 72335 40330"
+  }
+}

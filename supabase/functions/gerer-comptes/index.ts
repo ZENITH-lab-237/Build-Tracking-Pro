@@ -1,5 +1,5 @@
 /**
- * Fonction serveur "gerer-comptes" (Supabase Edge Function, Deno) — version 0.8.
+ * Fonction serveur "gerer-comptes" (Supabase Edge Function, Deno) — version 0.20 (comptes marqués cree_par = btp : inscription libre refusée par la base).
  *
  * Elle seule utilise la clé SECRÈTE du projet (SUPABASE_SERVICE_ROLE_KEY, fournie par Supabase,
  * jamais dans l'application).
@@ -26,11 +26,15 @@
  *   - création d'entreprise « tout ou rien » : en cas d'erreur, rien ne reste à moitié créé (A15) ;
  *   - comptes techniques (concepteur, développeur) : double authentification obligatoire.
  */
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
 /** Adresses autorisées à appeler la fonction (l'application publiée, et les tests locaux) */
 const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
-  'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test').split(',').map((o) => o.trim());
+  // Audit 0.20 (CORS) : en PRODUCTION, seule l'adresse publique de l'application est acceptée ;
+  // les adresses de test (localhost...) ne sont permises que sur le serveur de DÉMONSTRATION.
+  ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
+    ? 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 
 const ROLES_CLIENT = ['dg', 'daf', 'comptable', 'secretaire', 'directeur_technique', 'directeur_travaux', 'conducteur',
   'chef_chantier', 'qhse', 'responsable_achats', 'magasinier', 'responsable_materiel', 'commercial', 'responsable_production', 'equipe', 'developpeur'];
@@ -115,7 +119,7 @@ Deno.serve(async (req) => {
       const probleme = verifierCompte(c || {}, rolesPermis);
       if (probleme) return erreur(probleme);
       if (!mdpValide(corps.motDePasse)) return erreur('Mot de passe trop court');
-      const { data: cree, error } = await admin.auth.admin.createUser({ email: email(c.identifiant as string, code), password: corps.motDePasse as string, email_confirm: true });
+      const { data: cree, error } = await admin.auth.admin.createUser({ email: email(c.identifiant as string, code), password: corps.motDePasse as string, email_confirm: true, app_metadata: { cree_par: 'btp' } });
       if (error || !cree.user) return erreur(error?.message?.includes('already') ? 'Cet identifiant existe déjà sur le serveur.' : 'Création impossible');
       const { error: e2 } = await admin.from('profils').insert({
         user_id: cree.user.id, entreprise_code: code, local_id: c.local_id, identifiant: c.identifiant,
@@ -195,7 +199,7 @@ Deno.serve(async (req) => {
         if (userId) await admin.auth.admin.deleteUser(userId);
         await admin.from('entreprises').delete().eq('code', e.code);
       };
-      const { data: cree, error } = await admin.auth.admin.createUser({ email: email('dg', e.code), password: corps.motDePasseDg as string, email_confirm: true });
+      const { data: cree, error } = await admin.auth.admin.createUser({ email: email('dg', e.code), password: corps.motDePasseDg as string, email_confirm: true, app_metadata: { cree_par: 'btp' } });
       if (error || !cree.user) { await annuler(); return erreur('Création du compte du DG impossible : rien n\'a été créé.'); }
       const { error: e2 } = await admin.from('profils').insert({
         user_id: cree.user.id, entreprise_code: e.code, local_id: 'u_dg', identifiant: 'dg', nom: 'Directeur général',

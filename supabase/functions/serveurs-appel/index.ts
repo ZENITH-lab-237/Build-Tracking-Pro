@@ -1,40 +1,42 @@
 /**
- * Fonction serveur "serveurs-appel" (Supabase Edge Function, Deno) — version 0.8.
+ * Fonction serveur "serveurs-appel" (Supabase Edge Function, Deno) — version 0.20.
  *
  * Donne à l'application la liste des serveurs qui aident deux téléphones à se joindre pour un appel :
  *   - STUN : découvre l'adresse publique du téléphone (suffit quand les réseaux sont simples) ;
- *   - TURN : RELAIS de l'audio quand la connexion directe est impossible (Wi-Fi qui isole les
- *     appareils, réseau mobile partagé derrière une seule adresse...). L'audio reste chiffré
+ *   - TURN : RELAIS de l'audio quand la connexion directe est impossible. L'audio reste chiffré
  *     de bout en bout : le relais ne peut pas l'écouter.
  *
  * Les clés du relais sont des SECRETS de la fonction (jamais dans l'application) :
- *   Option 1 (recommandée, gratuite jusqu'à 1 000 Go/mois) : Cloudflare Realtime TURN
- *     CLOUDFLARE_TURN_KEY_ID, CLOUDFLARE_TURN_API_TOKEN
- *     -> identifiants temporaires (valables 2 heures) générés à chaque appel.
- *   Option 2 : tout autre relais TURN (Metered, coturn hébergé...)
- *     TURN_URLS (séparées par des virgules), TURN_USERNAME, TURN_CREDENTIAL
- * Sans secret : STUN seulement (les appels marchent sur les réseaux simples uniquement).
+ *   Option 1 : Cloudflare Realtime TURN : CLOUDFLARE_TURN_KEY_ID, CLOUDFLARE_TURN_API_TOKEN
+ *   Option 2 : tout autre relais TURN : TURN_URLS, TURN_USERNAME, TURN_CREDENTIAL
+ * Sans secret : STUN seulement.
  *
- * Réservée aux personnes connectées (jeton vérifié par Supabase : verify_jwt), et seulement
- * PENDANT un appel où elles sont appelant ou appelé (audit A16 : pas d'identifiants de relais
- * distribués sans appel, pour protéger le quota gratuit).
+ * Réservée aux personnes connectées (verify_jwt), et seulement PENDANT un appel où elles sont
+ * appelant ou appelé (audit A16). v0.20 : CORS limité aux adresses de l'application.
  */
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-};
+// Audit 0.20 (CORS) : plus de « * » : seulement l'adresse de l'application (et, sur le serveur de
+// DÉMONSTRATION, les adresses de test).
+const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
+  ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
+    ? 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 
-const reponse = (corps: unknown) => new Response(JSON.stringify(corps), { headers: { ...CORS, 'Content-Type': 'application/json' } });
-
 Deno.serve(async (req) => {
+  const origine = req.headers.get('origin') || '';
+  const CORS = {
+    'Access-Control-Allow-Origin': ORIGINES.includes(origine) ? origine : ORIGINES[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+    Vary: 'Origin',
+  };
+  const reponse = (corps: unknown) => new Response(JSON.stringify(corps), { headers: { ...CORS, 'Content-Type': 'application/json' } });
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (origine && !ORIGINES.includes(origine)) return new Response(JSON.stringify({ erreur: 'Origine non autorisée' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } });
   const serveurs: unknown[] = [...STUN];
 
-  // Un appel en cours (qui sonne ou en ligne) avec cette personne est obligatoire pour obtenir le relais
   let corps: Record<string, unknown> = {};
   try { corps = await req.json(); } catch { /* corps vide */ }
   const jeton = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -47,7 +49,6 @@ Deno.serve(async (req) => {
   if (!appel) return reponse({ iceServers: serveurs, relais: 'refuse' });
   let relais = 'aucun';
 
-  // Option 1 : Cloudflare (identifiants temporaires)
   const cleCf = Deno.env.get('CLOUDFLARE_TURN_KEY_ID');
   const jetonCf = Deno.env.get('CLOUDFLARE_TURN_API_TOKEN');
   if (cleCf && jetonCf) {
@@ -59,9 +60,7 @@ Deno.serve(async (req) => {
       });
       if (r.ok) {
         const d = await r.json();
-        // Selon la version de l'API : un tableau, ou un seul objet
         const liste = Array.isArray(d.iceServers) ? d.iceServers : d.iceServers ? [d.iceServers] : [];
-        // Les adresses sur le port 53 sont souvent bloquées par les navigateurs : on les retire
         for (const s of liste) {
           const urls = (Array.isArray(s.urls) ? s.urls : [s.urls]).filter((u: string) => !/:53(\?|$)/.test(u));
           if (urls.length) serveurs.push({ ...s, urls });
@@ -71,7 +70,6 @@ Deno.serve(async (req) => {
     } catch { /* relais indisponible : STUN seulement */ }
   }
 
-  // Option 2 : relais TURN fixe
   const urls = Deno.env.get('TURN_URLS');
   if (urls && Deno.env.get('TURN_USERNAME') && Deno.env.get('TURN_CREDENTIAL')) {
     serveurs.push({ urls: urls.split(',').map((u) => u.trim()), username: Deno.env.get('TURN_USERNAME'), credential: Deno.env.get('TURN_CREDENTIAL') });

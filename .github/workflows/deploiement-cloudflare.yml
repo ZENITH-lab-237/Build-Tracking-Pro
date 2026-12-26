@@ -1,0 +1,62 @@
+# Publication de l'application web sur Cloudflare Pages (gratuit) — v0.21.
+#
+# Pourquoi : le dépôt GitHub devient PRIVÉ ; GitHub Pages gratuit ne publie pas un dépôt privé.
+# Adresse de l'application : https://build-tracking-pro.pages.dev
+#
+# Seuls les fichiers PUBLICS de l'application sont envoyés (dossier « site/ » assemblé ci-dessous) :
+# jamais supabase/, tests/, docs/, scripts/, prive/, natif/.
+#
+# Secrets à créer UNE fois dans GitHub (Settings → Secrets and variables → Actions) :
+#   CLOUDFLARE_API_TOKEN   jeton Cloudflare limité à « Account → Cloudflare Pages → Edit »
+#   CLOUDFLARE_ACCOUNT_ID  identifiant du compte Cloudflare (le même que R2_ACCOUNT_ID)
+name: Publication Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'antirobot-natif.html', 'sw.js', 'manifest.webmanifest', '_headers', 'css/**', 'js/**', 'fonts/**', 'icons/**', 'logo/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publication-pages
+  cancel-in-progress: true
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets présents ?
+        env:
+          JETON: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COMPTE: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+        run: |
+          [ -n "$JETON" ] || { echo "::error::Secret manquant : CLOUDFLARE_API_TOKEN (voir l'en-tête de ce fichier)"; exit 1; }
+          [ -n "$COMPTE" ] || { echo "::error::Secret manquant : CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+
+      - name: Assembler les fichiers publics
+        run: |
+          mkdir site
+          cp index.html antirobot-natif.html sw.js manifest.webmanifest _headers site/
+          cp -r css js fonts icons logo site/
+          find site -name '*.md' -delete
+          # Contrôle : aucune clé secrète dans ce qui part en ligne
+          if grep -rnE "service_role\"?\s*[:=]\s*['\"]ey|sb_secret_[A-Za-z0-9]" site; then echo "::error::clé secrète détectée"; exit 1; fi
+          du -sh site
+
+      - name: Publier
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy site --project-name=build-tracking-pro --branch=main --commit-dirty=true
+
+      - name: Vérifier la mise en ligne
+        run: |
+          sleep 10
+          v=$(grep -oE "btp-v[0-9.]+" sw.js | head -1)
+          curl -fsS https://build-tracking-pro.pages.dev/sw.js | grep -q "$v" && echo "En ligne : $v" || { echo "::warning::la nouvelle version n'est pas encore visible ($v)"; }

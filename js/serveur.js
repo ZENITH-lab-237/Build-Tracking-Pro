@@ -168,8 +168,14 @@ export async function rechargerProfil() {
 export async function restaurer(code) {
   if (!sb()) return null;
   try {
+    // v0.20 (audit « sessions qui expirent ») : le serveur ferme les sessions de plus de 7 jours ou
+    // inutilisées depuis 72 h. Si une session était gardée sur l'appareil et que le serveur la REFUSE
+    // (la bibliothèque l'efface alors), on le signale : le mot de passe doit être redemandé.
+    // (Sans réseau, la bibliothèque garde la session : le mode hors ligne continue de fonctionner.)
+    const cle = projetPour(code).session;
+    const avaitSession = Boolean(localStorage.getItem(cle));
     const { data: { session } } = await sb().auth.getSession();
-    if (!session) return null;
+    if (!session) return (avaitSession && navigator.onLine && !localStorage.getItem(cle)) ? { expiree: true } : null;
     profil = navigator.onLine ? await avecDelai(chargerProfil(code)) : null;
     if (profil && profil.actif === false) { profil = null; connecte = false; return { desactive: true }; }
     connecte = Boolean(profil);

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sécurité du réseau : HTTPS OBLIGATOIRE partout (aucun échange en clair), seules les autorités de
+     certification du système sont acceptées (pas celles ajoutées par l'utilisateur ou un logiciel espion). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

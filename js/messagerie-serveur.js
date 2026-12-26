@@ -22,7 +22,7 @@ import { sb, estConnecte, monProfil } from './serveur.js';
 import * as e2e from './e2e.js';
 import { codeCourant } from './plateforme.js';
 import * as store from './store.js';
-import { nouvelId } from './utils.js';
+import { nouvelId, messageServeur } from './utils.js';
 
 /* ------------------------------------------------------------------ */
 /* Profils : correspondance uuid <-> identifiant interne                */
@@ -113,7 +113,7 @@ async function deposerPieces(conversationId, pieces, cle = null) {
       const { blob, iv } = await e2e.chiffrerFichier(p.blob, cle);
       const chemin = `${codeCourant()}/${conversationId}/${crypto.randomUUID()}.bin`;
       const { error } = await sb().storage.from('messagerie').upload(chemin, blob, { contentType: 'application/octet-stream', upsert: false });
-      if (error) throw new Error(`Envoi de « ${p.nom} » impossible (${error.message})`);
+      if (error) throw new Error(`Envoi de « ${p.nom} » impossible : ${messageServeur(error, 'fichier refusé par le serveur')}`);
       deposees.push({ nom: 'Fichier chiffré', type: 'application/octet-stream', taille: p.taille, genre: p.genre, duree: p.duree || null, chemin });
       metas.push({ nom: p.nom, type, iv });
       continue;
@@ -121,7 +121,7 @@ async function deposerPieces(conversationId, pieces, cle = null) {
     const nomSur = p.nom.normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80);
     const chemin = `${codeCourant()}/${conversationId}/${crypto.randomUUID()}-${nomSur}`;
     const { error } = await sb().storage.from('messagerie').upload(chemin, p.blob, { contentType: type, upsert: false });
-    if (error) throw new Error(`Envoi de « ${p.nom} » impossible (${error.message})`);
+    if (error) throw new Error(`Envoi de « ${p.nom} » impossible : ${messageServeur(error, 'fichier refusé par le serveur')}`);
     deposees.push({ nom: p.nom, type, taille: p.taille, genre: p.genre, duree: p.duree || null, chemin });
     metas.push({ nom: p.nom, type });
   }
@@ -346,7 +346,7 @@ async function envoyerAuServeur(conversationId, { texte = '', pieces = [], repon
     pieces: deposees, client_id: clientId, repond_a: repondA && !String(repondA).startsWith('msg_') ? repondA : null, transfere: Boolean(transfere),
   });
   // 23505 = déjà reçu (message renvoyé après une coupure) : rien à faire
-  if (error && error.code !== '23505') throw new Error(error.code === '42501' ? 'Vous ne pouvez pas écrire dans cette conversation.' : `Envoi impossible (${error.message})`);
+  if (error && error.code !== '23505') throw new Error(error.code === '42501' ? 'Vous ne pouvez pas écrire dans cette conversation.' : `Envoi impossible : ${messageServeur(error)}`);
 }
 
 export async function envoyer(conversation, auteur, { texte = '', pieces = [], repondA = null, transfere = false }) {

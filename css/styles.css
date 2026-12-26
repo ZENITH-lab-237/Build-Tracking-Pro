@@ -207,6 +207,9 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
   display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
   padding: 10px 16px; background: var(--info-fond); color: var(--info); font-weight: 600; font-size: .92rem;
 }
+/* v0.21 : changement d'adresse de l'application (ancienne adresse GitHub Pages) */
+.bandeau-demenagement { background: var(--alerte-fond, #fff4e6); color: var(--alerte, #a34700); text-align: center; }
+.bandeau-demenagement .desactive { opacity: .5; pointer-events: auto; cursor: not-allowed; }
 
 /* ---------- Zone de contenu ---------- */
 .contenu {
