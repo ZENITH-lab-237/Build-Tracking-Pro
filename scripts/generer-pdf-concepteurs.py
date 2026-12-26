@@ -19,7 +19,7 @@ for nom, f in [('Sans', 'DejaVuSans.ttf'), ('Sans-B', 'DejaVuSans-Bold.ttf'), ('
 ENCRE, VIOLET, DOUX, FOND = colors.HexColor('#0f1b2d'), colors.HexColor('#5f3dc4'), colors.HexColor('#5b6574'), colors.HexColor('#f4f1ff')
 d = json.load(open('prive/acces-concepteurs.json'))
 S = lambda n, **k: ParagraphStyle(n, fontName=k.pop('font', 'Sans'), fontSize=k.pop('size', 10), leading=k.pop('leading', 14), textColor=k.pop('color', ENCRE), **k)
-titre, sous, h2, corps, mono = S('t', font='Sans-B', size=20, leading=24), S('s', size=10.5, color=DOUX), S('h', font='Sans-B', size=12.5, spaceBefore=12, spaceAfter=6), S('c'), S('m', font='Mono-B', size=12, leading=15)
+titre, sous, h2, corps, mono = S('t', font='Sans-B', size=20, leading=24), S('s', size=10.5, color=DOUX), S('h', font='Sans-B', size=12.5, leading=16, spaceBefore=12, spaceAfter=6, keepWithNext=1), S('c'), S('m', font='Mono-B', size=12, leading=15)
 echap = lambda x: x.replace('&', '&amp;').replace('<', '&lt;')
 
 def pied(c, doc):
@@ -39,6 +39,8 @@ h = [Paragraph('Espace concepteurs', titre),
      boite([Paragraph('<b>Strictement confidentiel.</b> Ces accès permettent de créer, relier, suspendre les entreprises clientes '
                       'et de réinitialiser l\'accès de leurs Directeurs généraux. Remettez à chaque concepteur uniquement sa ligne. '
                       'Changez votre mot de passe dès la première connexion.', corps)]),
+     Paragraph('Adresse de l\'application', h2),
+     Paragraph('<b>https://build-tracking-pro.pages.dev</b> (nouvelle adresse)', corps),
      Paragraph('Code spécial des concepteurs', h2),
      Table([[Paragraph(d['code'], S('code', font='Mono-B', size=22, leading=26, color=VIOLET))]], colWidths=[174 * mm],
            style=[('BOX', (0, 0), (-1, -1), 1.5, VIOLET), ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 12), ('LEFTPADDING', (0, 0), (-1, -1), 14)]),
@@ -52,7 +54,9 @@ t = Table(lignes, colWidths=[50 * mm, 50 * mm, 74 * mm])
 t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), ENCRE), ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, FOND]),
                        ('BOX', (0, 0), (-1, -1), .6, colors.HexColor('#d9dde3')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                        ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7), ('LEFTPADDING', (0, 0), (-1, -1), 8)]))
-h += [t, Paragraph('Ce que permet l\'espace concepteurs', h2)]
+h += [t, Spacer(1, 5), Paragraph('Mots de passe remis à la création des comptes. Si un concepteur a changé le sien, seul le nouveau fonctionne : '
+                              'il n\'est écrit nulle part. En cas d\'oubli, un autre concepteur peut réinitialiser son accès.', S('r', size=9, color=DOUX, leading=12)),
+      Paragraph('Ce que permet l\'espace concepteurs', h2)]
 for x in ['<b>Créer une entreprise cliente</b> (code, raison sociale, sigle, maison mère facultative). Le mot de passe temporaire de son Directeur général s\'affiche une seule fois.',
           '<b>Relier une filiale à sa maison mère</b>, ou retirer ce lien. Les DG, DAF et directeurs techniques du groupe partagent alors la discussion « Direction du groupe ».',
           '<b>Suspendre ou réactiver</b> une entreprise cliente.',
@@ -73,10 +77,10 @@ for x in ['<b>Avant la première connexion</b> : installez Google Authenticator,
           'Le <b>journal de sécurité</b> (même écran) liste chaque connexion (appareil, adresse IP) et chaque action sensible : '
           'consultez-le régulièrement ; une connexion inconnue = changez votre mot de passe et prévenez les autres concepteurs.']:
     h.append(Paragraph('• ' + x, S('li2', leftIndent=10, spaceAfter=4)))
-h += [Paragraph('Régler le logo d\'une entreprise cliente', h2),
-      Paragraph('À la création, un accès « maintenance » est créé dans l\'entreprise avec <b>votre</b> mot de passe de concepteur. '
-                'Sur l\'écran de connexion : code de l\'entreprise, identifiant <font face="Mono-B">maintenance</font>, votre mot de passe. '
-                'Menu « Entreprise » : logo, couleur, coordonnées.', corps)]
+h += [Paragraph('Aider une entreprise cliente', h2),
+      Paragraph('Un concepteur n\'a <b>aucun compte</b> dans les entreprises clientes et ne voit pas leurs données. Pour aider un employé '
+                '(mot de passe oublié), il demande un <b>accès support</b> depuis l\'espace concepteurs, avec un motif : le Directeur général '
+                'l\'accorde ou le refuse, et l\'accès expire tout seul.', corps)]
 SimpleDocTemplate('prive/Acces_concepteurs_Build_Tracking_Pro.pdf', pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
                   topMargin=16 * mm, bottomMargin=18 * mm, title='Build Tracking Pro — Accès concepteurs').build(h, onFirstPage=pied, onLaterPages=pied)
 print('prive/Acces_concepteurs_Build_Tracking_Pro.pdf')
