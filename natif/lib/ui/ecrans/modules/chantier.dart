@@ -508,20 +508,20 @@ class _CarteEtape extends StatelessWidget {
     final retard = etapeEnRetard(e);
     final c = context.c;
     final couleur = retard ? c.critique : st == 'terminee' ? c.ok : st == 'en_cours' ? Theme.of(context).colorScheme.primary : c.texteDoux;
-    return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    // Frise : le trait vers l'étape suivante est dessiné derrière (Stack), sans mesure intrinsèque
+    return Stack(children: [
+      if (!dernier) Positioned(left: 19, top: 36, bottom: 4, child: Container(width: 2, color: c.filet)),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(
           width: 40,
-          child: Column(children: [
-            Container(
-              width: 32, height: 32, alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: st == 'terminee' ? couleur : couleur.withValues(alpha: .14), border: Border.all(color: couleur, width: 2)),
-              child: st == 'terminee'
-                  ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
-                  : Text('$numero', style: TextStyle(color: couleur, fontWeight: FontWeight.w800, fontSize: 13)),
-            ),
-            if (!dernier) Expanded(child: Container(width: 2, margin: const EdgeInsets.symmetric(vertical: 4), color: c.filet)),
-          ]),
+          child: Container(
+            width: 32, height: 32, alignment: Alignment.center,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: st == 'terminee' ? couleur : Color.alphaBlend(couleur.withValues(alpha: .14), c.fond), border: Border.all(color: couleur, width: 2)),
+            child: st == 'terminee'
+                ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+                : Text('$numero', style: TextStyle(color: couleur, fontWeight: FontWeight.w800, fontSize: 13)),
+          ),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -553,7 +553,7 @@ class _CarteEtape extends StatelessWidget {
           ),
         ),
       ]),
-    );
+    ]);
   }
 }
 

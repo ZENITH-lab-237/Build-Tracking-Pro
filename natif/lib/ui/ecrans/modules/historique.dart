@@ -141,12 +141,10 @@ class _LigneJournal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = _actions[j['action']] ?? _actions['modification']!;
-    return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Column(children: [
-          Container(width: 30, height: 30, decoration: BoxDecoration(color: a.$3.fond(context), shape: BoxShape.circle), child: Icon(a.$2, size: 16, color: a.$3.texte(context))),
-          if (!dernier) Expanded(child: Container(width: 2, color: context.c.filet)),
-        ]),
+    return Stack(children: [
+      if (!dernier) Positioned(left: 14, top: 32, bottom: 0, child: Container(width: 2, color: context.c.filet)),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(width: 30, height: 30, decoration: BoxDecoration(color: a.$3.fond(context), shape: BoxShape.circle), child: Icon(a.$2, size: 16, color: a.$3.texte(context))),
         const SizedBox(width: 12),
         Expanded(child: Padding(
           padding: const EdgeInsets.only(bottom: 14, top: 4),
@@ -157,6 +155,6 @@ class _LigneJournal extends StatelessWidget {
         )),
         Padding(padding: const EdgeInsets.only(top: 6), child: Text(ilYa(j['date']), style: context.t.bodySmall)),
       ]),
-    );
+    ]);
   }
 }

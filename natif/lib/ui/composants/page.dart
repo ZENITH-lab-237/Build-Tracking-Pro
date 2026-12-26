@@ -130,7 +130,8 @@ class Grille extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, c) {
-      final colonnes = (c.maxWidth / largeurMin).floor().clamp(1, 4);
+      // Peu d'éléments (3 tuiles) : ils occupent toute la largeur plutôt que de laisser un trou
+      final colonnes = (c.maxWidth / largeurMin).floor().clamp(1, enfants.length.clamp(2, 4));
       final largeur = (c.maxWidth - espace * (colonnes - 1)) / colonnes;
       return Wrap(spacing: espace, runSpacing: espace, children: [for (final e in enfants) SizedBox(width: largeur, child: e)]);
     });

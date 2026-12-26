@@ -81,6 +81,7 @@ class _Bienvenue extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(22),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(Mesures.rayon + 4),
         gradient: const LinearGradient(colors: [Marque.encre, Marque.encreClaire], begin: Alignment.topLeft, end: Alignment.bottomRight),

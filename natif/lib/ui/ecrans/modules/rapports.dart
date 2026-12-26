@@ -480,7 +480,7 @@ class _EcranNouveauRapportState extends State<EcranNouveauRapport> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(Icons.cloud_off_rounded, size: 15, color: context.c.texteDoux),
               const SizedBox(width: 6),
-              Text('Fonctionne sans réseau : envoi automatique au retour de la connexion.', style: context.t.bodySmall),
+              Flexible(child: Text('Fonctionne sans réseau : envoi automatique au retour de la connexion.', style: context.t.bodySmall)),
             ]),
           ]),
         ),

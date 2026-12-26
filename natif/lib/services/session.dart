@@ -341,6 +341,18 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Captures d'écran et tests uniquement (lib/main_capture.dart, test/) : ouvre une session sur des données
+  /// fictives déjà placées dans le coffre, sans serveur. Jamais appelé par l'application.
+  @visibleForTesting
+  Future<void> ouvrirPourEssai(Entreprise e, Map<String, dynamic> u, List<Map<String, dynamic>> comptes) async {
+    entreprise = e;
+    _srv.choisirEntreprise(e.code);
+    _comptes = {for (final c in comptes) c['id'] as String: c};
+    utilisateur = u;
+    _connexionMdp = DateTime.now();
+    await _ouvrirSession();
+  }
+
   /// Ouvre l'entreprise pour l'utilisateur (données, synchronisation, surveillance d'inactivité)
   Future<void> _ouvrirSession() async {
     final u = utilisateur!;

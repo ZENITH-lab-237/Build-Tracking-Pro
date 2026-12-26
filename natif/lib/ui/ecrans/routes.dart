@@ -21,8 +21,9 @@ import 'modules/tableau_bord.dart';
 GoRoute _r(String chemin, Widget Function(GoRouterState e) ecran, {List<RouteBase> routes = const []}) => GoRoute(
       path: chemin,
       pageBuilder: (_, e) => CustomTransitionPage(
-        key: ValueKey(e.uri.toString()),
-        child: ecran(e),
+        key: e.pageKey,
+        // Paramètres d'adresse changés sur le même écran (?filtre=...) : l'écran repart de ces paramètres
+        child: KeyedSubtree(key: ValueKey(e.matchedLocation == e.uri.path ? e.uri.query : ''), child: ecran(e)),
         transitionDuration: const Duration(milliseconds: 320),
         transitionsBuilder: (_, a, _, w) => FadeTransition(
           opacity: CurvedAnimation(parent: a, curve: Curves.easeOutCubic),
