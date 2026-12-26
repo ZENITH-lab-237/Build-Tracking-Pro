@@ -34,6 +34,10 @@ Future<void> main(List<String> arguments) async {
     if (essai != null) {
       essai.noter('services');
       Session.instance.addListener(() => essai.noter(Session.instance.etat.name));
+      HardwareKeyboard.instance.addHandler((_) {
+        essai.noter('clavier');
+        return false;
+      });
     }
     // Erreurs techniques notées (chiffrées) pour la console de maintenance
     final avant = FlutterError.onError;
@@ -47,6 +51,13 @@ Future<void> main(List<String> arguments) async {
     };
     runApp(AppBtp(routeur: creerRouteur()));
     await Session.instance.demarrer();
+    if (essai?.code case final code?) {
+      try {
+        await Session.instance.choisirEntreprise(code);
+      } catch (e) {
+        essai!.noter('erreur : $e');
+      }
+    }
   } catch (e) {
     essai?.noter('refuse : $e');
     runApp(MaterialApp(

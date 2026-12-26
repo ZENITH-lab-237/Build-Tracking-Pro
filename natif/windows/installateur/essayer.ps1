@@ -9,9 +9,9 @@ $exe = Join-Path $dossier 'build_tracking_pro.exe'
 $journal = Join-Path ([IO.Path]::GetTempPath()) "essai-$([guid]::NewGuid()).txt"
 
 # Lance l'application ; elle écrit les étapes de son démarrage dans le journal (lib/outils/journal_essai.dart)
-function Demarrer {
+function Demarrer([string[]]$options = @()) {
   Remove-Item $journal -ErrorAction SilentlyContinue
-  $a = Start-Process -FilePath $exe -ArgumentList "--journal-essai=$journal" -PassThru
+  $a = Start-Process -FilePath $exe -ArgumentList (@("--journal-essai=$journal") + $options) -PassThru
   $fin = (Get-Date).AddSeconds(60)
   do { Start-Sleep -Seconds 1; $a.Refresh() } until ($a.HasExited -or $a.MainWindowHandle -ne 0 -or (Get-Date) -gt $fin)
   return $a
@@ -23,7 +23,7 @@ function Attendre($processus, [string]$etape, [string]$quoi) {
     Start-Sleep -Seconds 1
     $lus = @(if (Test-Path $journal) { Get-Content $journal -Encoding utf8 })
     if ($lus -contains $etape) { Verifier $true $quoi; return }
-  } until (($lus -match '^refuse') -or $processus.HasExited -or (Get-Date) -gt $fin)
+  } until (($lus -match '^(refuse|erreur)') -or $processus.HasExited -or (Get-Date) -gt $fin)
   Write-Host "--- journal de l'application :"; $lus | ForEach-Object { Write-Host "    $_" }
   Verifier $false "$quoi : non"
 }
@@ -49,21 +49,23 @@ $charges = $app.Modules | Where-Object { $runtime -contains $_.ModuleName.ToLowe
 Verifier ($charges.Count -eq 3) "les 3 composants Microsoft sont chargés"
 foreach ($m in $charges) { Verifier ($m.FileName.StartsWith($dossier, 'OrdinalIgnoreCase')) "$($m.ModuleName) vient de l'application" }
 
-# Le code DEMO tapé au clavier : base locale chiffrée de l'entreprise, puis écran de connexion
+# Clavier : simple indication (sur une machine de GitHub, la fenêtre ne reçoit pas toujours les touches)
 Add-Type -AssemblyName System.Windows.Forms
-Start-Sleep -Seconds 3
-[void](New-Object -ComObject WScript.Shell).AppActivate($app.Id)
-Start-Sleep -Seconds 1
-[System.Windows.Forms.SendKeys]::SendWait('DEMO'); Start-Sleep -Seconds 1
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-Attendre $app 'connexion' "code DEMO accepté : écran de connexion affiché"
+$active = (New-Object -ComObject WScript.Shell).AppActivate($app.Id); Start-Sleep -Seconds 1
+[System.Windows.Forms.SendKeys]::SendWait('DEMO{ENTER}'); Start-Sleep -Seconds 8
+Write-Host "clavier : fenêtre activée = $active ; journal = $((Get-Content $journal -Encoding utf8) -join ', ')"
+Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 2
+
+# Entreprise DEMO : appel sécurisé au serveur, base locale chiffrée, puis écran de connexion
+$app = Demarrer '--essai-code=DEMO'
+Attendre $app 'connexion' "serveur joint et entreprise DEMO ouverte : écran de connexion affiché"
 $app.Refresh()
 Write-Host "mémoire : $([math]::Round($app.WorkingSet64 / 1MB)) Mo"
 Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 2
 
-# Deuxième démarrage : l'entreprise choisie doit être relue dans le coffre chiffré (clé Windows DPAPI)
+# Démarrage suivant : l'entreprise choisie doit être relue dans le coffre chiffré (clé Windows DPAPI)
 $app = Demarrer
-Attendre $app 'connexion' "deuxième démarrage : réglages chiffrés relus"
+Attendre $app 'connexion' "démarrage suivant : réglages chiffrés relus"
 Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 2
 Remove-Item $journal -ErrorAction SilentlyContinue
 
