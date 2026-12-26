@@ -1,0 +1,12 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+*.iml
+.idea/
+# Secrets de signature : JAMAIS dans le dépôt
+android/key.properties
+android/*.jks
+android/*.keystore
+*.jks
+*.keystore
