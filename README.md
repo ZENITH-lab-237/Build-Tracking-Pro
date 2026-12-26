@@ -10,6 +10,10 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 
 **Application en ligne :** https://build-tracking-pro.pages.dev (depuis la v0.21 ; ancienne adresse GitHub Pages en cours d'abandon : voir `docs/DEMENAGEMENT.md`)
 
+**Applications natives Windows (.exe) et Android (.apk)** : Flutter + cœur de sécurité en C (Mbed TLS), tous les
+modules, mêmes serveurs et mêmes comptes que le web. Construites par GitHub Actions (« Applications natives »).
+Voir `docs/NATIF.md`.
+
 ## Nouveautés des versions 0.8 et 0.9 : corrections de l'audit de sécurité
 
 - **Tous les modules sur le serveur** (chantiers, budget, dépenses, achats, stocks, rapports, signalements) :
