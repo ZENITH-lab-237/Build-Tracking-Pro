@@ -6,14 +6,25 @@
  * JavaScript de la fenêtre intégrée. L'application le joint à sa demande de connexion : c'est le SERVEUR
  * (Supabase Auth) qui le fait vérifier par Cloudflare.
  *
- * Ponts acceptés : flutter_inappwebview (callHandler) ou un canal nommé « BTPNatif » (postMessage).
+ * Ponts acceptés :
+ *   - Android : canal « BTPNatif » de la fenêtre intégrée officielle (webview_flutter, postMessage) ;
+ *   - Windows (v0.21.1) : la page s'ouvre dans le NAVIGATEUR de l'ordinateur ; l'application attend le jeton
+ *     sur un petit serveur local (127.0.0.1, port au hasard). La page n'y renvoie le jeton QUE si l'adresse
+ *     de retour est exactement http://127.0.0.1:<port>/jeton et accompagnée d'un code « etat » à usage unique
+ *     (32 caractères hexadécimaux tirés par le cœur C) : aucun autre site ne peut récupérer un jeton.
  * Dans un navigateur ordinaire, la page n'a rien à faire et le dit.
  */
 (function () {
   'use strict';
   var CLE_SITE = '0x4AAAAAAGbDhaW3t8TCOJHs'; // clé PUBLIQUE du widget « Build Tracking Pro »
   var etat = document.getElementById('etat');
-  var action = (new URLSearchParams(location.search).get('action') || 'connexion').replace(/[^a-z_-]/gi, '').slice(0, 32);
+  var parametres = new URLSearchParams(location.search);
+  var action = (parametres.get('action') || 'connexion').replace(/[^a-z_-]/gi, '').slice(0, 32);
+  // Retour vers l'application Windows : UNIQUEMENT la boucle locale de l'ordinateur, avec le code à usage unique
+  var retour = parametres.get('retour') || '';
+  var etatRetour = parametres.get('etat') || '';
+  var port = (/^http:\/\/127\.0\.0\.1:([0-9]{4,5})\/jeton$/.exec(retour) || [])[1];
+  var retourValide = Boolean(port) && Number(port) >= 1024 && Number(port) <= 65535 && /^[a-f0-9]{32}$/.test(etatRetour);
 
   function dire(texte, classe) { etat.textContent = texte; etat.className = classe || ''; }
 
@@ -23,6 +34,11 @@
       window.flutter_inappwebview.callHandler('antirobot', json); return true;
     }
     if (window.BTPNatif && window.BTPNatif.postMessage) { window.BTPNatif.postMessage(json); return true; }
+    if (retourValide && message.type === 'jeton') {
+      dire('Vérification réussie : retour à l\'application…', 'ok');
+      location.replace(retour + '?etat=' + etatRetour + '&jeton=' + encodeURIComponent(message.jeton));
+      return true;
+    }
     return false;
   }
 

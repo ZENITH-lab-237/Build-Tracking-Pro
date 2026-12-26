@@ -22,8 +22,10 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   # Empreinte digitale / visage (Android), Windows Hello
   local_auth: ^3.0.4
-  # Fenêtre intégrée pour la vérification anti-robot Cloudflare Turnstile
-  flutter_inappwebview: ^6.1.5
+  # Vérification anti-robot Cloudflare Turnstile : fenêtre intégrée OFFICIELLE sur Android (équipe Flutter) ;
+  # sur Windows, le navigateur de l'ordinateur + retour local (aucun moteur web embarqué)
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
   go_router: ^18.2.1
   intl: any
   path_provider: ^2.1.7
