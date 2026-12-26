@@ -53,3 +53,4 @@ android/key.properties
 *.keystore
 # Captures et rapports produits par les tests
 test/captures/echecs/
+sortie-installateur/

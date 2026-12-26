@@ -2,7 +2,7 @@ name: build_tracking_pro
 description: "Build Tracking Pro — suivi de chantiers BTP (applications natives Windows et Android)."
 publish_to: none
 # version : nom affiché + numéro de construction (Android versionCode). Même numéro que l'application web.
-version: 0.21.0+21
+version: 0.21.2+22
 
 environment:
   sdk: ^3.10.0
