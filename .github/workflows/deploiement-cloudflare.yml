@@ -57,6 +57,10 @@ jobs:
 
       - name: Vérifier la mise en ligne
         run: |
-          sleep 10
+          # Jusqu'à 2 minutes : le tout premier déploiement peut répondre « 522 » quelques instants
           v=$(grep -oE "btp-v[0-9.]+" sw.js | head -1)
-          curl -fsS https://build-tracking-pro.pages.dev/sw.js | grep -q "$v" && echo "En ligne : $v" || { echo "::warning::la nouvelle version n'est pas encore visible ($v)"; }
+          for i in $(seq 1 12); do
+            sleep 10
+            if curl -fsS -m 10 https://build-tracking-pro.pages.dev/sw.js | grep -qF "'$v'"; then echo "En ligne : $v"; exit 0; fi
+          done
+          echo "::error::la nouvelle version n'est pas visible en ligne ($v)"; exit 1
