@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # Java 21 : l'analyse « lint » des outils Android récents (AGP 9) utilise des fonctions de Java 21
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
