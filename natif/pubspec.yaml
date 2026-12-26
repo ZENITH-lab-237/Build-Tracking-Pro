@@ -1,0 +1,66 @@
+name: build_tracking_pro
+description: "Build Tracking Pro — suivi de chantiers BTP (applications natives Windows et Android)."
+publish_to: none
+# version : nom affiché + numéro de construction (Android versionCode). Même numéro que l'application web.
+version: 0.21.0+21
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # Cœur de sécurité en C (Mbed TLS) : chiffrement, empreintes, ECDH, contrôle des fichiers
+  btp_noyau:
+    path: paquets/btp_noyau
+  # Serveur (Supabase : comptes, base, fichiers, temps réel, fonctions) — client Dart pur, session gérée par nous
+  supabase: ^2.16.7
+  # Coffre du système : Android Keystore / Windows (DPAPI) pour la clé de chiffrement locale
+  flutter_secure_storage: ^11.2.0
+  # Empreinte digitale / visage (Android), Windows Hello
+  local_auth: ^3.0.4
+  # Fenêtre intégrée pour la vérification anti-robot Cloudflare Turnstile
+  flutter_inappwebview: ^6.1.5
+  go_router: ^18.2.1
+  intl: any
+  path_provider: ^2.1.7
+  fl_chart: ^1.3.2
+  flutter_svg: ^2.6.0
+  file_picker: ^13.6.3
+  image_picker: ^1.2.4
+  geolocator: ^14.2.0
+  url_launcher: ^6.3.3
+  flutter_webrtc: ^1.8.0
+  record: ^7.2.0
+  audioplayers: ^6.8.1
+  pdf: ^3.14.0
+  printing: ^6.0.0
+  material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
+  image: ^4.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/polices/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/polices/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/polices/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/polices/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/polices/Inter-ExtraBold.ttf
+          weight: 800
