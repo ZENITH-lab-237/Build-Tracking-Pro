@@ -7,10 +7,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../donnees/appels.dart';
 import '../../donnees/depot.dart';
 import '../../donnees/droits.g.dart';
+import '../../donnees/messagerie.dart';
+import '../../services/serveur.dart';
 import '../../services/session.dart';
 import '../composants/animations.dart';
+import '../composants/ecran_appel.dart';
 import '../composants/elements.dart';
 import '../composants/logo.dart';
 import '../theme.dart';
@@ -32,10 +36,20 @@ class _CoquilleState extends State<Coquille> {
   void initState() {
     super.initState();
     _avis = Depot.instance.avis.listen((a) { if (mounted) message(context, a.texte, erreur: a.erreur); });
+    // Messagerie et appels : démarrés dès que le serveur est joignable (nouveaux messages, appels entrants)
+    Messagerie.instance.sourceChantiers = () => Depot.instance.lister('chantiers');
+    ServeurBtp.instance.addListener(_demarrerTempsReel);
+    _demarrerTempsReel();
+  }
+
+  void _demarrerTempsReel() {
+    if (!ServeurBtp.instance.estConnecte || Session.instance.utilisateur == null) return;
+    Messagerie.instance.demarrer().then((_) => Appels.instance.demarrer()).catchError((Object _) {});
   }
 
   @override
   void dispose() {
+    ServeurBtp.instance.removeListener(_demarrerTempsReel);
     _avis?.cancel();
     super.dispose();
   }
@@ -45,18 +59,20 @@ class _CoquilleState extends State<Coquille> {
     final s = Session.instance;
     final actif = entreeActive(widget.chemin);
     if (context.large) {
-      return Scaffold(
+      return CoucheAppel(child: Scaffold(
         body: Row(children: [
           _BarreLaterale(actif: actif),
           Expanded(child: widget.child),
         ]),
-      );
+      ));
     }
     final mobiles = entreesMobiles(s);
     final index = mobiles.indexWhere((m) => m.chemin == actif);
-    return Scaffold(
+    // Dans une conversation (téléphone) : plein écran, sans barre du bas (comme WhatsApp)
+    final pleinEcran = widget.chemin.startsWith('/messagerie/');
+    return CoucheAppel(child: Scaffold(
       body: widget.child,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: pleinEcran ? null : NavigationBar(
         selectedIndex: index < 0 ? mobiles.length : index,
         onDestinationSelected: (i) {
           if (i == mobiles.length) {
@@ -66,11 +82,12 @@ class _CoquilleState extends State<Coquille> {
           }
         },
         destinations: [
-          for (final m in mobiles) NavigationDestination(icon: Icon(m.icone), selectedIcon: Icon(m.iconeActive), label: m.court),
+          for (final m in mobiles)
+            NavigationDestination(icon: _IconeMenu(m.chemin, Icon(m.icone)), selectedIcon: _IconeMenu(m.chemin, Icon(m.iconeActive)), label: m.court),
           const NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: 'Plus'),
         ],
       ),
-    );
+    ));
   }
 
   void _feuillePlus(BuildContext context) {
@@ -245,7 +262,7 @@ class _LienLateralState extends State<_LienLateral> {
                 margin: const EdgeInsets.only(right: 10),
                 decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2)),
               ),
-              Icon(a ? widget.entree.iconeActive : widget.entree.icone, size: 21, color: a ? Colors.white : Colors.white70),
+              _IconeMenu(widget.entree.chemin, Icon(a ? widget.entree.iconeActive : widget.entree.icone, size: 21, color: a ? Colors.white : Colors.white70)),
               const SizedBox(width: 12),
               Expanded(child: Text(widget.entree.texte, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: a ? Colors.white : Colors.white.withValues(alpha: .78), fontWeight: a ? FontWeight.w700 : FontWeight.w500))),
@@ -295,4 +312,23 @@ class IndicateurSynchro extends StatelessWidget {
   const IndicateurSynchro({super.key});
   @override
   Widget build(BuildContext context) => const _IndicateurSynchro();
+}
+
+/// Icône du menu, avec le nombre de messages non lus sur « Messagerie » (mis à jour en temps réel)
+class _IconeMenu extends StatelessWidget {
+  const _IconeMenu(this.chemin, this.icone);
+  final String chemin;
+  final Widget icone;
+
+  @override
+  Widget build(BuildContext context) {
+    if (chemin != 'messagerie') return icone;
+    return ListenableBuilder(
+      listenable: Messagerie.instance,
+      builder: (_, _) {
+        final n = Messagerie.instance.nonLusTotal;
+        return Badge(isLabelVisible: n > 0, label: Text(n > 99 ? '99+' : '$n'), backgroundColor: const Color(0xFF2F9E44), child: icone);
+      },
+    );
+  }
 }

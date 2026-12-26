@@ -186,8 +186,9 @@ class Messagerie extends ChangeNotifier {
 
   @visibleForTesting
   void activerDemo({required String moi, required List<Map<String, dynamic>> profils, required List<Conversation> conversations,
-      required Map<String, List<Message>> fils, Set<String> enLigne = const {}, Map<String, List<String>> saisies = const {}}) {
-    _demo = _Demo(moi, conversations, fils, enLigne, saisies);
+      required Map<String, List<Message>> fils, Set<String> enLigne = const {}, Map<String, List<String>> saisies = const {},
+      Map<String, Uint8List> fichiers = const {}}) {
+    _demo = _Demo(moi, conversations, fils, enLigne, saisies, fichiers);
     preparerPourEssai(profils);
   }
 
@@ -364,7 +365,11 @@ class Messagerie extends ChangeNotifier {
   /// Mes conversations (dernier message déchiffré, non-lus), les plus récentes d'abord
   Future<List<Conversation>> conversations() async {
     if (_demo != null) {
-      nonLusTotal = _demo!.conversations.fold(0, (t, c) => t + c.nonLus);
+      final total = _demo!.conversations.fold(0, (t, c) => t + c.nonLus);
+      if (total != nonLusTotal) {
+        nonLusTotal = total;
+        Future.microtask(notifyListeners);
+      }
       return [..._demo!.conversations]..sort((a, b) => (b.dernier?.envoyeLe ?? DateTime(2000)).compareTo(a.dernier?.envoyeLe ?? DateTime(2000)));
     }
     List brut;
@@ -397,7 +402,11 @@ class Messagerie extends ChangeNotifier {
       final d = (b.dernier?.envoyeLe ?? DateTime(2000)).compareTo(a.dernier?.envoyeLe ?? DateTime(2000));
       return d != 0 ? d : '${a.brut['nom'] ?? ''}'.compareTo('${b.brut['nom'] ?? ''}');
     });
-    nonLusTotal = liste.fold(0, (t, c) => t + c.nonLus);
+    final total = liste.fold(0, (t, c) => t + c.nonLus);
+    if (total != nonLusTotal) {
+      nonLusTotal = total;
+      notifyListeners();
+    }
     return liste;
   }
 
@@ -619,6 +628,8 @@ class Messagerie extends ChangeNotifier {
 
   /// Contenu d'une pièce : téléchargé, déchiffré en mémoire, VRAI type contrôlé par le cœur C
   Future<Uint8List> contenuPiece(PieceJointe p) async {
+    final demo = _demo?.fichiers[p.chemin];
+    if (demo != null) return demo;
     if (p.chemin == null) throw ErreurMessagerie('Fichier indisponible.');
     Uint8List o;
     try {
@@ -809,7 +820,8 @@ class Messagerie extends ChangeNotifier {
     final c = _presence, moi = _monIdLocal;
     if (c == null || moi == null || DateTime.now().difference(_derniereSaisie) < const Duration(seconds: 2)) return;
     _derniereSaisie = DateTime.now();
-    unawaited(c.sendBroadcastMessage(event: 'saisie', payload: {'conversationId': conversationId, 'auteurId': moi}).then((_) {}, onError: (_) {}));
+    // Même format que le client web : les données voyagent sous « payload » (le client Dart ne les emballe pas lui-même)
+    unawaited(c.sendBroadcastMessage(event: 'saisie', payload: {'payload': {'conversationId': conversationId, 'auteurId': moi}}).then((_) {}, onError: (_) {}));
   }
 
   /// Pour les essais : profils et clé sans serveur
@@ -826,7 +838,8 @@ class Messagerie extends ChangeNotifier {
 }
 
 class _Demo {
-  _Demo(this.moi, this.conversations, this.fils, this.enLigne, this.saisies);
+  _Demo(this.moi, this.conversations, this.fils, this.enLigne, this.saisies, this.fichiers);
+  final Map<String, Uint8List> fichiers;
   final String moi;
   final List<Conversation> conversations;
   final Map<String, List<Message>> fils;

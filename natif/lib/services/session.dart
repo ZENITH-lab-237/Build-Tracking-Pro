@@ -15,8 +15,10 @@ import 'package:btp_noyau/btp_noyau.dart';
 import 'package:flutter/foundation.dart';
 
 import '../config.dart';
+import '../donnees/appels.dart';
 import '../donnees/depot.dart';
 import '../donnees/droits.g.dart';
+import '../donnees/messagerie.dart';
 import '../outils/format.dart';
 import '../securite/antirobot.dart';
 import '../securite/coffre.dart';
@@ -399,6 +401,7 @@ class Session extends ChangeNotifier {
     utilisateur = null;
     verrouille = null;
     await _srv.deconnecter();
+    await _arreterTempsReel();
     await Depot.instance.fermer();
     if (code != null) {
       await Coffre.instance.effacerEspace(code);
@@ -528,6 +531,7 @@ class Session extends ChangeNotifier {
     _surveillance?.cancel();
     _srv.suspendre();
     await Depot.instance.serveurSuspendu();
+    await _arreterTempsReel();
     await Depot.instance.fermer();
     _aller(EtatSession.verrouille);
     return true;
@@ -593,8 +597,17 @@ class Session extends ChangeNotifier {
     _aller(EtatSession.connexion);
   }
 
+  /// Raccroche un appel en cours, ferme les canaux temps réel et oublie les clés de messagerie en mémoire
+  Future<void> _arreterTempsReel() async {
+    try {
+      await Appels.instance.arreter();
+      await Messagerie.instance.arreter();
+    } catch (_) {}
+  }
+
   Future<void> _fermer() async {
     _surveillance?.cancel();
+    await _arreterTempsReel();
     await Depot.instance.fermer();
     utilisateur = null;
   }

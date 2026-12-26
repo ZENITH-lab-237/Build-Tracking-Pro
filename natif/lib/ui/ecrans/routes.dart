@@ -12,6 +12,7 @@ import 'modules/achats.dart';
 import 'modules/chantier.dart';
 import 'modules/comptes.dart';
 import 'modules/documents.dart';
+import 'modules/messagerie.dart';
 import 'modules/chantiers.dart';
 import 'modules/historique.dart';
 import 'modules/parametres.dart';
@@ -67,7 +68,10 @@ final routesApplication = <RouteBase>[
   _r('/comptes', (_) => const EcranComptes()),
   _r('/documents', (e) => EcranDocuments(dossier: e.q('dossier'), archives: e.q('archives') == '1', recherche: e.q('q'))),
   _r('/parametres', (_) => const EcranParametres()),
-  for (final (c, t) in const [('messagerie', 'Messagerie'),
+  _r('/messagerie', (e) => EcranMessagerie(nouveau: e.drapeau('nouveau')), routes: [
+    _r(':id', (e) => EcranMessagerie(id: e.pathParameters['id']!)),
+  ]),
+  for (final (c, t) in const [
     ('entreprise', 'Entreprise'), ('maintenance', 'Maintenance'), ('plateforme', 'Entreprises clientes'), ('assistant', 'Assistant IA')])
     _r('/$c', (_) => _bientot(t)),
 ];
