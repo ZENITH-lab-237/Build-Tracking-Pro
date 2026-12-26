@@ -14,7 +14,7 @@
  * (Plus tard, l'outil Workbox pourra automatiser cette partie.)
  */
 
-const VERSION = 'btp-v0.21.1'; // garder identique à js/version.js
+const VERSION = 'btp-v0.21.2'; // garder identique à js/version.js
 
 // Liste de tous les fichiers nécessaires pour fonctionner hors ligne
 const FICHIERS = [
@@ -92,10 +92,29 @@ const FICHIERS = [
   './js/views/tableau-bord.js',
 ];
 
-// 1. Installation : on remplit le cache
+/**
+ * Copie « propre » d'une réponse arrivée après une redirection (v0.21.2).
+ * Cloudflare Pages redirige index.html vers « / » : la réponse gardée porte alors la marque « redirigée »,
+ * et le navigateur REFUSE de l'utiliser pour ouvrir une page. L'application installée sur l'écran d'accueil
+ * (start_url : index.html) ne s'ouvrait donc plus sans réseau.
+ */
+async function sansRedirection(reponse) {
+  if (!reponse.redirected) return reponse;
+  return new Response(await reponse.blob(), { status: reponse.status, statusText: reponse.statusText, headers: reponse.headers });
+}
+
+// 1. Installation : on remplit le cache (tout ou rien : un seul fichier manquant et l'ancienne version reste en place)
 self.addEventListener('install', (event) => {
-  // cache: 'reload' : on télécharge des fichiers neufs (et non une copie gardée par le navigateur)
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(FICHIERS.map((f) => new Request(f, { cache: 'reload' })))));
+  event.waitUntil((async () => {
+    // cache: 'reload' : on télécharge des fichiers neufs (et non une copie gardée par le navigateur)
+    const reponses = await Promise.all(FICHIERS.map(async (f) => {
+      const reponse = await fetch(new Request(f, { cache: 'reload' }));
+      if (!reponse.ok) throw new Error(`Fichier introuvable : ${f} (${reponse.status})`);
+      return sansRedirection(reponse);
+    }));
+    const cache = await caches.open(VERSION);
+    await Promise.all(FICHIERS.map((f, i) => cache.put(f, reponses[i])));
+  })());
   self.skipWaiting(); // la nouvelle version prend la main tout de suite
 });
 
