@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 
 import '../config.dart';
 import '../donnees/appels.dart';
+import '../donnees/assistant.dart';
 import '../donnees/depot.dart';
 import '../donnees/droits.g.dart';
 import '../donnees/messagerie.dart';
@@ -353,6 +354,8 @@ class Session extends ChangeNotifier {
     utilisateur = u;
     _connexionMdp = DateTime.now();
     await _ouvrirSession();
+    // Pas de serveur dans ce mode : l'écran du code à 6 chiffres n'a pas lieu d'être (comptes techniques)
+    if (etat == EtatSession.doubleAuth) _aller(EtatSession.ouverte);
   }
 
   /// Ouvre l'entreprise pour l'utilisateur (données, synchronisation, surveillance d'inactivité)
@@ -599,6 +602,8 @@ class Session extends ChangeNotifier {
 
   /// Raccroche un appel en cours, ferme les canaux temps réel et oublie les clés de messagerie en mémoire
   Future<void> _arreterTempsReel() async {
+    // La conversation avec l'assistant IA n'est jamais gardée : oubliée au verrouillage et à la déconnexion
+    Assistant.instance.oublier();
     try {
       await Appels.instance.arreter();
       await Messagerie.instance.arreter();

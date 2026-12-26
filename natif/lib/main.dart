@@ -17,6 +17,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'securite/coffre.dart';
+import 'outils/diagnostic.dart';
 import 'services/session.dart';
 import 'ui/ecrans/connexion/ecrans_connexion.dart';
 import 'ui/theme.dart';
@@ -28,6 +29,16 @@ Future<void> main() async {
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent));
   try {
     await demarrerServices();
+    // Erreurs techniques notées (chiffrées) pour la console de maintenance
+    final avant = FlutterError.onError;
+    FlutterError.onError = (d) {
+      Diagnostic.noter('affichage', d.exception);
+      avant?.call(d);
+    };
+    PlatformDispatcher.instance.onError = (e, _) {
+      Diagnostic.noter('asynchrone', e);
+      return true;
+    };
     runApp(AppBtp(routeur: creerRouteur()));
     await Session.instance.demarrer();
   } catch (e) {

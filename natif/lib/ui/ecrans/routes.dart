@@ -5,14 +5,16 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
-import '../composants/elements.dart';
-import '../composants/page.dart';
 import 'modules/accueil.dart';
 import 'modules/achats.dart';
 import 'modules/chantier.dart';
 import 'modules/comptes.dart';
 import 'modules/documents.dart';
+import 'modules/assistant.dart';
+import 'modules/entreprise.dart';
+import 'modules/maintenance.dart';
 import 'modules/messagerie.dart';
+import 'modules/plateforme.dart';
 import 'modules/chantiers.dart';
 import 'modules/historique.dart';
 import 'modules/parametres.dart';
@@ -43,11 +45,6 @@ extension on GoRouterState {
   bool drapeau(String nom) => uri.queryParameters[nom] == '1';
 }
 
-/// Écran pas encore porté dans l'application native (temporaire)
-Widget _bientot(String titre) => PageBtp(titre: titre, enfants: const [
-      EtatVide(icone: Icons.construction_rounded, titre: 'Bientôt disponible', texte: 'Cet écran arrive dans la prochaine version de l\'application.'),
-    ]);
-
 final routesApplication = <RouteBase>[
   _r('/tableau-de-bord', (_) => const EcranTableauBord()),
   _r('/accueil', (_) => const EcranAccueil()),
@@ -71,7 +68,8 @@ final routesApplication = <RouteBase>[
   _r('/messagerie', (e) => EcranMessagerie(nouveau: e.drapeau('nouveau')), routes: [
     _r(':id', (e) => EcranMessagerie(id: e.pathParameters['id']!)),
   ]),
-  for (final (c, t) in const [
-    ('entreprise', 'Entreprise'), ('maintenance', 'Maintenance'), ('plateforme', 'Entreprises clientes'), ('assistant', 'Assistant IA')])
-    _r('/$c', (_) => _bientot(t)),
+  _r('/profil-entreprise', (_) => const EcranProfilEntreprise()),
+  _r('/maintenance', (_) => const EcranMaintenance()),
+  _r('/plateforme', (_) => const EcranPlateforme()),
+  _r('/assistant', (_) => const EcranAssistant()),
 ];

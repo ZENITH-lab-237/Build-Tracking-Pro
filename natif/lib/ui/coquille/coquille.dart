@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../donnees/appels.dart';
+import '../../donnees/assistant.dart';
 import '../../donnees/depot.dart';
 import '../../donnees/droits.g.dart';
 import '../../donnees/messagerie.dart';
@@ -58,6 +59,12 @@ class _CoquilleState extends State<Coquille> {
   Widget build(BuildContext context) {
     final s = Session.instance;
     final actif = entreeActive(widget.chemin);
+    // L'assistant sait quel écran expliquer (« Expliquer cet écran ») : le dernier ouvert avant lui
+    if (actif != 'assistant' && actif.isNotEmpty) {
+      Assistant.instance
+        ..ecranPrecedent = actif
+        ..libelleEcranPrecedent = actif == 'parametres' ? 'Mon compte' : menu.where((m) => m.chemin == actif).firstOrNull?.texte ?? actif;
+    }
     if (context.large) {
       return CoucheAppel(child: Scaffold(
         body: Row(children: [

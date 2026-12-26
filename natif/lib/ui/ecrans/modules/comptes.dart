@@ -42,6 +42,37 @@ String motDePasseTemporaire([int longueur = 12]) {
   }
 }
 
+/// Montre UNE SEULE FOIS un mot de passe temporaire (à transmettre en main propre ; jamais gardé)
+Future<void> montrerMotDePasse(BuildContext context, String nom, String identifiant, String mdp, {String? code, String? titre}) => showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.key_rounded, color: ctx.c.info),
+        title: Text(titre ?? 'Mot de passe temporaire'),
+        content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Transmettez ces informations à $nom en main propre (pas par WhatsApp). Le mot de passe ne sera plus affiché ensuite ; il devra être changé à la première connexion.'),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: ctx.c.surface2, borderRadius: BorderRadius.circular(Mesures.rayonPetit)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (code != null) ...[
+                Text('Code entreprise', style: ctx.t.bodySmall),
+                Text(code, style: const TextStyle(fontFamily: 'monospace', fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
+              ],
+              Text('Identifiant', style: ctx.t.bodySmall),
+              Text(identifiant, style: const TextStyle(fontFamily: 'monospace', fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              Text('Mot de passe', style: ctx.t.bodySmall),
+              SelectableText(mdp, style: const TextStyle(fontFamily: 'monospace', fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+            ]),
+          ),
+        ])),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('C\'est transmis'))],
+      ),
+    );
+
 class EcranComptes extends StatefulWidget {
   const EcranComptes({super.key});
   @override
@@ -224,30 +255,7 @@ class _EcranComptesState extends State<EcranComptes> {
   }
 
   /// Affiche UNE SEULE FOIS le mot de passe temporaire (pas de copie : le presse-papiers est lisible par d'autres applications)
-  Future<void> _montrerMotDePasse(BuildContext context, String nom, String identifiant, String mdp) => showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          icon: Icon(Icons.key_rounded, color: ctx.c.info),
-          title: const Text('Mot de passe temporaire'),
-          content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Transmettez ces informations à $nom en main propre (pas par WhatsApp). Le mot de passe ne sera plus affiché ensuite ; il devra être changé à la première connexion.'),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: ctx.c.surface2, borderRadius: BorderRadius.circular(Mesures.rayonPetit)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Identifiant', style: ctx.t.bodySmall),
-                Text(identifiant, style: const TextStyle(fontFamily: 'monospace', fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 10),
-                Text('Mot de passe', style: ctx.t.bodySmall),
-                Text(mdp, style: const TextStyle(fontFamily: 'monospace', fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
-              ]),
-            ),
-          ])),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('C\'est transmis'))],
-        ),
-      );
+  Future<void> _montrerMotDePasse(BuildContext context, String nom, String identifiant, String mdp) => montrerMotDePasse(context, nom, identifiant, mdp);
 }
 
 class _LigneCompte extends StatelessWidget {

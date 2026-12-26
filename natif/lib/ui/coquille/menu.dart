@@ -30,7 +30,7 @@ final menu = <EntreeMenu>[
   EntreeMenu('documents', Icons.folder_outlined, Icons.folder_rounded, 'Documents', 'Documents', (s, u) => s.peut('voirDocuments', u)),
   EntreeMenu('historique', Icons.history_rounded, Icons.history_rounded, 'Historique', 'Historique', (s, u) => s.peut('voirHistorique', u)),
   EntreeMenu('comptes', Icons.group_outlined, Icons.group_rounded, 'Comptes utilisateurs', 'Comptes', (s, u) => s.peut('gererComptes', u)),
-  EntreeMenu('entreprise', Icons.business_outlined, Icons.business_rounded, 'Entreprise', 'Entreprise', (s, u) => s.peut('gererEntreprise', u)),
+  EntreeMenu('profil-entreprise', Icons.business_outlined, Icons.business_rounded, 'Entreprise', 'Entreprise', (s, u) => s.peut('gererEntreprise', u)),
   EntreeMenu('maintenance', Icons.build_outlined, Icons.build_rounded, 'Maintenance', 'Maintenance', (s, u) => s.peut('maintenance', u)),
 ];
 
@@ -41,7 +41,7 @@ const _priorites = {
   'secretariat': ['accueil', 'chantiers', 'messagerie', 'rapports'],
   'equipe': ['accueil', 'messagerie', 'signalements', 'rapports'],
   'ventes': ['ventes', 'messagerie', 'documents'],
-  'technique': ['maintenance', 'messagerie', 'comptes', 'entreprise'],
+  'technique': ['maintenance', 'messagerie', 'comptes', 'profil-entreprise'],
   'concepteurs': ['plateforme', 'messagerie', 'comptes', 'maintenance'],
 };
 const _groupes = {

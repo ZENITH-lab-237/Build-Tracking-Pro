@@ -53,6 +53,27 @@ Uint8List? _reduire((Uint8List, int, int) a) {
   return img.encodeJpg(r, quality: qualite);
 }
 
+/// Logo de l'entreprise : contrôlé par le cœur C, réduit à 512 px, ré-encodé en PNG (transparence gardée,
+/// métadonnées retirées) — même format que le web
+Future<String> reduireLogo(Uint8List octets, String nom) async {
+  final verdict = Noyau.instance.verifierFichier(nom, octets.length > 4096 ? octets.sublist(0, 4096) : octets);
+  if (!verdict.accepte) throw ErreurImage(verdict.message(nom));
+  final png = await compute(_reduirePng, octets);
+  if (png == null) throw ErreurImage('Ce fichier n\'est pas une image lisible.');
+  return 'data:image/png;base64,${base64.encode(png)}';
+}
+
+Uint8List? _reduirePng(Uint8List octets) {
+  final image = img.decodeImage(octets);
+  if (image == null) return null;
+  final o = img.bakeOrientation(image);
+  final r = o.width > 512 || o.height > 512
+      ? img.copyResize(o, width: o.width >= o.height ? 512 : null, height: o.height > o.width ? 512 : null, interpolation: img.Interpolation.average)
+      : o;
+  r.exif = img.ExifData();
+  return img.encodePng(r, level: 9);
+}
+
 /// Prend une photo (appareil photo) ou en choisit une ; renvoie la data URL ou null si annulé
 Future<String?> choisirPhoto({bool camera = false, int tailleMax = 1280}) async {
   final f = await ImagePicker().pickImage(source: camera ? ImageSource.camera : ImageSource.gallery, maxWidth: tailleMax * 2.0, requestFullMetadata: false);
