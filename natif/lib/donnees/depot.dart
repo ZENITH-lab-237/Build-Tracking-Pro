@@ -158,6 +158,13 @@ class Depot extends ChangeNotifier {
     _demanderSynchro();
   }
 
+  /// Note une action dans l'historique de l'appareil sans créer de document (ex. gestion des comptes :
+  /// le serveur tient en plus son propre journal d'audit, infalsifiable depuis l'application)
+  Future<void> journaliser(String collection, String docId, String description, {String action = 'modification'}) async {
+    _tracer(action, collection, docId, description, null);
+    notifyListeners();
+  }
+
   void _tracer(String action, String collection, String docId, String description, String? chantierId) {
     final u = utilisateur;
     _journal.add({

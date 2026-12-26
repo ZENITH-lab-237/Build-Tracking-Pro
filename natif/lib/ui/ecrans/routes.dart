@@ -10,6 +10,7 @@ import '../composants/page.dart';
 import 'modules/accueil.dart';
 import 'modules/achats.dart';
 import 'modules/chantier.dart';
+import 'modules/comptes.dart';
 import 'modules/chantiers.dart';
 import 'modules/historique.dart';
 import 'modules/parametres.dart';
@@ -62,8 +63,9 @@ final routesApplication = <RouteBase>[
     _r(':id', (e) => EcranVente(id: e.pathParameters['id']!)),
   ]),
   _r('/historique', (_) => const EcranHistorique()),
+  _r('/comptes', (_) => const EcranComptes()),
   _r('/parametres', (_) => const EcranParametres()),
-  for (final (c, t) in const [('messagerie', 'Messagerie'), ('documents', 'Documents'), ('comptes', 'Comptes utilisateurs'),
+  for (final (c, t) in const [('messagerie', 'Messagerie'), ('documents', 'Documents'),
     ('entreprise', 'Entreprise'), ('maintenance', 'Maintenance'), ('plateforme', 'Entreprises clientes'), ('assistant', 'Assistant IA')])
     _r('/$c', (_) => _bientot(t)),
 ];
