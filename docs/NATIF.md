@@ -119,7 +119,7 @@ Tout est construit par **GitHub Actions** (`.github/workflows/natif.yml`) à cha
 2. **Android** : `flutter build apk --release --obfuscate` (Java 21) → artefact `BuildTrackingPro-Android`.
 3. **Windows** : `flutter build windows --release --obfuscate` → installateur
    `BuildTrackingPro-Installation-x.y.z.exe` (Inno Setup, `windows/installateur/`), essayé pour de vrai par
-   `essayer.ps1` : installation, démarrage, lecture de l'écran affiché, démonstration, deuxième démarrage,
+   `essayer.ps1` : installation, démarrage, contrôle de chaque étape, code DEMO tapé au clavier, deuxième démarrage,
    désinstallation. La même application existe en `.zip`.
 
 Sur un ordinateur de développement :

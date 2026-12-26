@@ -18,17 +18,23 @@ import 'package:path_provider/path_provider.dart';
 import 'app.dart';
 import 'securite/coffre.dart';
 import 'outils/diagnostic.dart';
+import 'outils/journal_essai.dart';
 import 'services/session.dart';
 import 'ui/ecrans/connexion/ecrans_connexion.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final essai = JournalEssai.depuis(arguments); // null, sauf pendant l'essai automatique
   // Aucun message technique dans la console en version publiée
   if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent));
   try {
     await demarrerServices();
+    if (essai != null) {
+      essai.noter('services');
+      Session.instance.addListener(() => essai.noter(Session.instance.etat.name));
+    }
     // Erreurs techniques notées (chiffrées) pour la console de maintenance
     final avant = FlutterError.onError;
     FlutterError.onError = (d) {
@@ -42,6 +48,7 @@ Future<void> main() async {
     runApp(AppBtp(routeur: creerRouteur()));
     await Session.instance.demarrer();
   } catch (e) {
+    essai?.noter('refuse : $e');
     runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: construireTheme(Brightness.dark),
