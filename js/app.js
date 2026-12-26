@@ -22,6 +22,7 @@ import { esc, toast, initiales } from './utils.js';
 import { VERSION_APP } from './version.js';
 import { verifierAuDemarrage, surveillerAbsence } from './antirobot.js';
 import { majAssistant } from './assistant.js';
+import { afficherDemenagement } from './demenagement.js';
 
 // Chaque écran est dans son propre fichier (js/views/...)
 import * as vueCodeEntreprise from './views/code-entreprise.js';
@@ -401,6 +402,8 @@ async function demarrer() {
   surveillerAbsence();
 
   demarrerSynchronisation();
+  // v0.21 : ancienne adresse (GitHub Pages) → bandeau « l'application change d'adresse »
+  afficherDemenagement();
   auth.surveillerInactivite((verrouillee) => {
     toast(verrouillee ? 'Application verrouillée après une période d\'inactivité' : 'Déconnecté après une période d\'inactivité', 'info');
     router();

@@ -20,8 +20,8 @@ const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
   // Audit 0.20 (CORS) : en PRODUCTION, seule l'adresse publique de l'application est acceptée ;
   // les adresses de test (localhost...) ne sont permises que sur le serveur de DÉMONSTRATION.
   ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
-    ? 'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
-    : 'https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
+    ? 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 
 Deno.serve(async (req) => {
   const origine = req.headers.get('origin') || '';

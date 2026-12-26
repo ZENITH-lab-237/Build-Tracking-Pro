@@ -20,8 +20,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 // DÉMONSTRATION, les adresses de test).
 const ORIGINES = (Deno.env.get('ORIGINES_AUTORISEES') ||
   ((Deno.env.get('SUPABASE_URL') || '').includes('jpuzsctvpphqaghncjvc')
-    ? 'https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
-    : 'https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
+    ? 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io,http://localhost:8080,http://127.0.0.1:8080,https://btp.test'
+    : 'https://build-tracking-pro.pages.dev,https://zenith-lab-237.github.io')).split(',').map((o) => o.trim());
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 
 Deno.serve(async (req) => {

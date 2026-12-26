@@ -22,7 +22,7 @@ Contrôle des 20 mesures de base d'une application en ligne. Détail et preuves 
 | 10 | Saisies validées | ✅ | Fonctions serveur (formats, longueurs), textes échappés, CSP |
 | 11 | Taille maximale des envois | ✅ | 10 Mo (messagerie), 25 Mo (documents) imposés par le stockage ; photos réduites |
 | 12 | Type de fichier vérifié | 🔧 corrigé | **Avant : seulement l'extension.** Maintenant : la signature du contenu est contrôlée (programme renommé en .pdf refusé) |
-| 13 | CORS configuré | 🔧 corrigé | « serveurs-appel » acceptait toutes les adresses (`*`) ; la production acceptait localhost. Corrigé (sauf `assistant-ia` : localhost encore accepté en production, risque faible car session obligatoire ; à corriger à son prochain déploiement) |
+| 13 | CORS configuré | 🔧 corrigé | « serveurs-appel » acceptait toutes les adresses (`*`) ; la production acceptait localhost. Corrigé partout (v0.21 : `assistant-ia` aussi ; nouvelle adresse Cloudflare Pages ajoutée) |
 | 14 | Erreurs détaillées coupées | 🔧 corrigé | Les messages techniques de la base ne sont plus affichés (`messageServeur`) |
 | 15 | console.log propres | ✅ | Aucun console.log ; **contrôle automatique ajouté** |
 | 16 | Message d'erreur unique | 🔧 corrigé | Même phrase pour identifiant inconnu, mot de passe faux ou compte bloqué |
@@ -33,8 +33,7 @@ Contrôle des 20 mesures de base d'une application en ligne. Détail et preuves 
 
 **À faire par les concepteurs (2 minutes)** : dans Supabase (production ET démonstration), Authentication →
 Sign In / Providers → désactiver « Allow new users to sign up » (double protection) ; sur la démonstration,
-supprimer la fonction d'essai `essai-inscription` (Edge Functions). Prochain déploiement de `assistant-ia` :
-mêmes corrections CORS et bibliothèques à jour (le code du dépôt sera alors mis à jour).
+supprimer la fonction d'essai `essai-inscription` (Edge Functions). 
 
 **Dépendances** : une fois par mois, comparer `js/vendor/supabase.js` et les `npm:@supabase/supabase-js@…` des
 fonctions avec la dernière version (`npm view @supabase/supabase-js version`), mettre à jour, relancer les tests.

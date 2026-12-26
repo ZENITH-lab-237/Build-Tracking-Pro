@@ -8,7 +8,7 @@ Elle fonctionne sur téléphone, **même sans réseau**, et vise à remplacer le
 > ⚠️ **Prototype.** L'entreprise DEMO est fictive (serveur de démonstration séparé). Avant les vraies données
 > d'un client : faire les actions restantes de `docs/SECURITE.md` (offre Supabase Pro, dépôt privé, juriste, test d'intrusion).
 
-**Application en ligne :** https://zenith-lab-237.github.io/Build-Tracking-Pro/
+**Application en ligne :** https://build-tracking-pro.pages.dev (depuis la v0.21 ; ancienne adresse GitHub Pages en cours d'abandon : voir `docs/DEMENAGEMENT.md`)
 
 ## Nouveautés des versions 0.8 et 0.9 : corrections de l'audit de sécurité
 
