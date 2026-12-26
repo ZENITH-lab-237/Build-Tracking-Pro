@@ -17,6 +17,8 @@ import 'modules/rapports.dart';
 import 'modules/signalements.dart';
 import 'modules/stocks.dart';
 import 'modules/tableau_bord.dart';
+import 'modules/vente.dart';
+import 'modules/ventes.dart';
 
 GoRoute _r(String chemin, Widget Function(GoRouterState e) ecran, {List<RouteBase> routes = const []}) => GoRoute(
       path: chemin,
@@ -56,9 +58,12 @@ final routesApplication = <RouteBase>[
     _r(':id', (e) => EcranRapport(id: e.pathParameters['id']!)),
   ]),
   _r('/signalements', (e) => EcranSignalements(statut: e.q('statut'), nouveau: e.drapeau('nouveau'))),
+  _r('/ventes', (e) => EcranVentes(onglet: e.q('onglet'), filtre: e.q('filtre')), routes: [
+    _r(':id', (e) => EcranVente(id: e.pathParameters['id']!)),
+  ]),
   _r('/historique', (_) => const EcranHistorique()),
   _r('/parametres', (_) => const EcranParametres()),
-  for (final (c, t) in const [('ventes', 'Ventes'), ('messagerie', 'Messagerie'), ('documents', 'Documents'), ('comptes', 'Comptes utilisateurs'),
+  for (final (c, t) in const [('messagerie', 'Messagerie'), ('documents', 'Documents'), ('comptes', 'Comptes utilisateurs'),
     ('entreprise', 'Entreprise'), ('maintenance', 'Maintenance'), ('plateforme', 'Entreprises clientes'), ('assistant', 'Assistant IA')])
     _r('/$c', (_) => _bientot(t)),
 ];
