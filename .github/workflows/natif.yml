@@ -124,13 +124,13 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "sortie/BuildTrackingPro-$VERSION.apk"
           sha256sum sortie/*.apk | tee sortie/SHA256.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: BuildTrackingPro-Android
           path: natif/sortie/
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: symboles-android
           path: natif/build/symboles-android/
@@ -186,19 +186,19 @@ jobs:
         timeout-minutes: 8
         run: windows/installateur/essayer.ps1 -Installateur (Get-Item sortie-installateur/*.exe).FullName
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: BuildTrackingPro-Installation-Windows
           path: natif/sortie-installateur/
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: BuildTrackingPro-Windows
           path: natif/sortie/
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: symboles-windows
           path: natif/build/symboles-windows/
