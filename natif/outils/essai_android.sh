@@ -171,6 +171,13 @@ if saisir 1 'essai.inconnu' && recreer && saisir 2 'Faux-essai-22'; then
   attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
 else ko "saisie au clavier impossible"; bilan; fi
 
+# Quitter avec le bouton Retour (le 1er appui ferme le clavier), puis rouvrir
+devant() { adb shell dumpsys window | grep -E 'mCurrentFocus' | grep -q "$PAQUET"; }
+for _ in 1 2 3 4; do devant || break; adb shell input keyevent 4; sleep 3; done
+devant && ko "le bouton Retour ne quitte pas l'application"
+adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
+attendre 'Se connecter' 60 && ok 'quitter avec Retour puis rouvrir' || ko "l'application ne se rouvre pas après Retour"
+
 adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
 attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
 
