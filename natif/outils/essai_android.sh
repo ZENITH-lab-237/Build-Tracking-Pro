@@ -10,7 +10,7 @@
 # n'existe pas (le serveur doit le refuser), relancer, désinstaller. Le texte de l'écran est lu par le
 # service d'accessibilité d'Android : les captures d'écran sont interdites par l'application (FLAG_SECURE).
 set -u
-APK=$1; VERROU=${2:-sans-code}; GPU=${GPU:-swiftshader_indirect}; EMULATEUR=0; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
+APK=$1; VERROU=${2:-sans-code}; GPU=${GPU:-swiftshader_indirect}; EMULATEUR=0; PAQUET=cm.buildtrackingpro.app; IMAGE=${IMAGE:-'system-images;android-34;google_apis;x86_64'}
 SDK=${ANDROID_HOME:-/usr/local/lib/android/sdk}
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"; ECRAN=$(mktemp); ECHEC=0
@@ -55,10 +55,15 @@ elif zones: print(*min(zones)[1:])
 PY
   ); [ -n "$p" ] && echo "       (appui sur « $1 » en $p)" && adb shell input tap $p
 }
+# Dernières lignes utiles du journal du téléphone (enregistré en continu : il survit à une panne de l'émulateur)
+journal() {
+  echo "--- journal du téléphone"
+  grep -aE " (F|E) |$PAQUET|flutter|FlutterSecureStorage|AESCipher|crash_dump|tombstone|am_crash|libc  " telephone.log | grep -avE "PrefCtrlList|SettingsPref|SettingsSearch|AccessibilityNode|AiAiEcho|GoogleApi|GmsClient|Finsky|TelephonyManager" | cut -c1-230 | tail -"${LIGNES:-70}"
+}
 bilan() {
   if ! vivant; then
     echo "PANNE DE L'ESSAI : l'émulateur s'est arrêté tout seul (moteur d'affichage : $GPU). Résultat ni bon ni mauvais."
-    tail -25 emulateur.log; exit 2
+    tail -4 emulateur.log; journal; exit 2
   fi
   echo "écran : $(textes) [lecture : $LECTURE]"
   if [ $ECHEC != 0 ]; then
@@ -70,7 +75,7 @@ for n in re.findall(r'<node [^>]*>', open(sys.argv[1], errors='replace').read())
     print('  ', g('class').split('.')[-1], repr(g('text') or g('content-desc'))[:70], g('bounds'))
 PY
   fi
-  [ $ECHEC = 0 ] || adb logcat -d | grep -E "flutter|FlutterSecureStorage|AESCipher|FATAL|Fatal signal|KeyStoreException|biometric|BiometricPrompt" | grep -v uiautomator | tail -40
+  [ $ECHEC = 0 ] || journal
   adb emu kill >/dev/null 2>&1; exit $ECHEC
 }
 
@@ -94,7 +99,8 @@ if [ "$VERROU" = avec-code ]; then
 fi
 
 adb install -r "$APK" | grep -q Success && ok 'APK installé' || { ko 'installation refusée'; bilan; }
-adb logcat -c; adb shell am start -W -n "$PAQUET/.MainActivity" | grep -q 'Status: ok' && ok "l'application démarre" || ko 'démarrage impossible'
+adb logcat -c; timeout 900 adb logcat > telephone.log 2>/dev/null &
+adb shell am start -W -n "$PAQUET/.MainActivity" | grep -q 'Status: ok' && ok "l'application démarre" || ko 'démarrage impossible'
 attendre 'code de votre entreprise' 60 && ok 'cœur de sécurité C et coffre chiffré ouverts, écran « Bienvenue » affiché' || { ko 'écran « Bienvenue » absent'; bilan; }
 
 toucher 'Essayer la d'

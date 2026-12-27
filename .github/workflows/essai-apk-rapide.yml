@@ -9,14 +9,13 @@ permissions:
   actions: read
 jobs:
   essai:
-    name: ${{ matrix.gpu }} ${{ matrix.verrou }}
+    name: ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        gpu: [swiftshader_indirect, swangle_indirect, lavapipe, guest]
-        verrou: [sans-code, avec-code]
+        image: ['android-34;google_apis', 'android-34;aosp_atd', 'android-35;google_apis', 'android-30;google_apis', 'android-28;google_apis']
     steps:
       - uses: actions/checkout@v4
       - name: APK déjà construit
@@ -24,6 +23,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 52036065052 -n BuildTrackingPro-Android -D sortie
       - run: sudo chmod 666 /dev/kvm
-      - run: bash natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
+      - run: bash natif/outils/essai_android.sh sortie/*.apk sans-code
         env:
-          GPU: ${{ matrix.gpu }}
+          IMAGE: system-images;${{ matrix.image }};x86_64
