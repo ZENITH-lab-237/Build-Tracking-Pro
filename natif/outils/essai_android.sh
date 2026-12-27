@@ -23,16 +23,22 @@ PY
 }
 # attendre <texte> <secondes> : le texte est-il affiché ?
 attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ]; do lire && grep -qi -- "$1" "$ECRAN" && return 0; sleep 1; done; return 1; }
-# toucher <texte> : appuie au centre du plus petit élément qui porte ce texte
+# toucher <texte> : appuie au centre du plus petit élément qui porte ce texte.
+# toucher champ:1 : appuie sur le 1er champ de saisie (Android ne donne pas le libellé des champs vides)
 toucher() {
-  local p; p=$(python3 - "$ECRAN" "$1" <<'PY'
+  local p; lire; p=$(python3 - "$ECRAN" "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as E
-zones = []
+zones, champs = [], []
 for n in E.parse(sys.argv[1]).iter('node'):
+    if n.get('class') == 'android.widget.EditText':
+        a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds'))); champs.append((b, (a + c) // 2, (b + d) // 2))
     if any(sys.argv[2].lower() in (n.get(k) or '').lower() for k in ('text', 'content-desc', 'hint')):
         a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
         zones.append(((c - a) * (d - b), (a + c) // 2, (b + d) // 2))
-if zones: print(*min(zones)[1:])
+if sys.argv[2].startswith('champ:'):
+    i = int(sys.argv[2][6:]) - 1; champs.sort()
+    if i < len(champs): print(*champs[i][1:])
+elif zones: print(*min(zones)[1:])
 PY
   ); [ -n "$p" ] && adb shell input tap $p; }
 bilan() {
@@ -52,14 +58,14 @@ adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_ke
 
 adb install -r "$APK" | grep -q Success && ok 'APK installé' || { ko 'installation refusée'; bilan; }
 adb logcat -c; adb shell am start -W -n "$PAQUET/.MainActivity" | grep -q 'Status: ok' && ok "l'application démarre" || ko 'démarrage impossible'
-attendre 'Code entreprise' 60 && ok 'cœur de sécurité C et coffre chiffré ouverts, écran « Code entreprise » affiché' || { ko 'écran « Code entreprise » absent'; bilan; }
+attendre 'code de votre entreprise' 60 && ok 'cœur de sécurité C et coffre chiffré ouverts, écran « Bienvenue » affiché' || { ko 'écran « Bienvenue » absent'; bilan; }
 
 toucher 'Essayer la d'
 attendre 'Se connecter' 40 && ok 'serveur joint et entreprise DEMO ouverte : écran de connexion affiché' || { ko "l'entreprise DEMO ne s'ouvre pas"; bilan; }
 
-toucher 'Identifiant'; sleep 1; adb shell input text 'essai.inconnu'; sleep 1
+toucher champ:1; sleep 1; adb shell input text 'essai.inconnu'; sleep 1
 lire; grep -q 'essai.inconnu' "$ECRAN" && ok 'saisie au clavier' || ko "le texte tapé n'apparaît pas"
-toucher 'Mot de passe'; sleep 1; adb shell input text 'Faux-essai-22'; adb shell input keyevent 66
+toucher champ:2; sleep 1; adb shell input text 'Faux-essai-22'; adb shell input keyevent 66
 attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
 
 adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
