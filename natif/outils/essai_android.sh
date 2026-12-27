@@ -63,7 +63,7 @@ journal() {
 bilan() {
   if ! vivant; then
     echo "PANNE DE L'ESSAI : l'émulateur s'est arrêté tout seul (moteur d'affichage : $GPU). Résultat ni bon ni mauvais."
-    tail -4 emulateur.log; journal; exit 2
+    tail -4 emulateur.log; sudo dmesg 2>/dev/null | grep -i "segfault\|general protection\|oom" | tail -5; journal; exit 2
   fi
   echo "écran : $(textes) [lecture : $LECTURE]"
   if [ $ECHEC != 0 ]; then
@@ -91,6 +91,10 @@ adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_ke
 # Machine lente : les alertes « ... ne répond pas » du système (lanceur d'Android) masqueraient l'application.
 # Un vrai plantage de l'application reste détecté dans le journal (dernière étape).
 adb shell settings put global hide_error_dialogs 1; sleep 15
+if [ "${ANIMATIONS:-oui}" = non ]; then
+  for r in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $r 0; done
+fi
+[ -z "${TAILLE:-}" ] || { adb shell wm size "$TAILLE"; adb shell wm density "${DENSITE:-240}"; sleep 3; }
 if [ "$VERROU" = avec-code ]; then
   adb shell locksettings set-pin 1234 | grep -qi 'pin set' && ok 'téléphone protégé par un code PIN' || ko 'code PIN non posé'
   # Éteindre, rallumer et déverrouiller, comme une vraie personne
