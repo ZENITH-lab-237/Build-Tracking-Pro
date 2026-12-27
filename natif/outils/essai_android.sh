@@ -60,6 +60,27 @@ elif zones: print(*min(zones)[1:])
 PY
   ); [ -n "$p" ] && echo "       (appui sur « $1 » en $p)" && adb shell input tap $p
 }
+# champ <n°> : « actif » (curseur dedans) ou non, puis nombre de caractères affichés dans le n-ième champ
+champ() {
+  lire; python3 - "$ECRAN" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as E
+try: noeuds = [n for n in E.parse(sys.argv[1]).iter('node') if n.get('class') == 'android.widget.EditText']
+except E.ParseError: noeuds = []
+noeuds.sort(key=lambda n: int(re.findall(r'\d+', n.get('bounds'))[1]))
+i = int(sys.argv[2]) - 1
+print(*(('actif' if noeuds[i].get('focused') == 'true' else 'inactif', len(noeuds[i].get('text') or '')) if i < len(noeuds) else ('absent', 0)))
+PY
+}
+# saisir <n° du champ> <texte> : appuie sur le champ, attend le curseur et le clavier, tape, vérifie que tout est affiché
+saisir() {
+  local e n; toucher "champ:$1"
+  for _ in $(seq 1 12); do read -r e n < <(champ "$1"); [ "$e" = actif ] && break; sleep 1; done
+  [ "$e" = actif ] || { echo "       champ $1 : $e après l'appui"; return 1; }
+  for _ in $(seq 1 10); do adb shell dumpsys input_method | grep -q 'mInputShown=true' && break; sleep 1; done
+  adb shell input text "$2"
+  for _ in $(seq 1 12); do read -r e n < <(champ "$1"); [ "$n" = ${#2} ] && return 0; sleep 1; done
+  echo "       champ $1 : $n caractère(s) affiché(s) sur ${#2}"; return 1
+}
 # Dernières lignes utiles du journal du téléphone (enregistré en continu : il survit à une panne de l'émulateur)
 journal() {
   echo "--- journal du téléphone"
@@ -86,7 +107,7 @@ PY
   adb emu kill >/dev/null 2>&1; exit $ECHEC
 }
 
-echo "Préparation du téléphone virtuel (Android 14)…"
+echo "Préparation du téléphone virtuel ($IMAGE, $VERROU, animations : ${ANIMATIONS:-oui})…"
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$IMAGE" >/dev/null 2>&1
 echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_6 --force >/dev/null 2>&1 || { echo "ÉCHEC  création du téléphone virtuel"; exit 1; }
 emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" -memory 3072 > emulateur.log 2>&1 &
@@ -117,10 +138,13 @@ attendre 'code de votre entreprise' 60 && ok 'cœur de sécurité C et coffre ch
 toucher 'Essayer la d'
 attendre 'Se connecter' 60 && ok 'serveur joint et entreprise DEMO ouverte : écran de connexion affiché' || { ko "l'entreprise DEMO ne s'ouvre pas"; bilan; }
 
-toucher champ:1; sleep 1; adb shell input text 'essai.inconnu'; sleep 1
-lire; grep -q 'essai.inconnu' "$ECRAN" && ok 'saisie au clavier' || ko "le texte tapé n'apparaît pas"
-toucher champ:2; sleep 1; adb shell input text 'Faux-essai-22'; adb shell input keyevent 66
-attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
+# L'application répond aussi « incorrect » quand un champ est vide, sans interroger le serveur : on ne valide
+# donc que si les DEUX champs sont vraiment remplis.
+if saisir 1 'essai.inconnu' && saisir 2 'Faux-essai-22'; then
+  ok 'saisie au clavier dans les deux champs'
+  adb shell input keyevent 66
+  attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
+else ko "saisie au clavier impossible"; bilan; fi
 
 adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
 attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
