@@ -27,10 +27,16 @@ abstract class GardeCles {
 }
 
 class GardeClesSysteme implements GardeCles {
-  // Android : clé AES-GCM générée DANS le Keystore (non extractible), données en AES-GCM.
+  // Android : clé RSA générée DANS le Keystore (non extractible) qui protège la clé du stockage, données en
+  // AES-GCM. Ne pas choisir AES_GCM_NoPadding comme clé du Keystore : ce composant la lie alors à
+  // l'empreinte ou au code du téléphone (demande à chaque ouverture, clé perdue si on ajoute une empreinte)
+  // et elle est inutilisable sur un téléphone sans code. Le verrouillage de l'application est géré à part.
+  // resetOnError: false : une erreur passagère du Keystore ne doit JAMAIS effacer les clés (et donc les
+  // saisies pas encore envoyées) ; l'erreur est affichée et on peut réessayer.
   static const _s = FlutterSecureStorage(
     aOptions: AndroidOptions(
-      keyCipherAlgorithm: KeyCipherAlgorithm.AES_GCM_NoPadding,
+      resetOnError: false,
+      keyCipherAlgorithm: KeyCipherAlgorithm.RSA_ECB_OAEPwithSHA_256andMGF1Padding,
       storageCipherAlgorithm: StorageCipherAlgorithm.AES_GCM_NoPadding,
     ),
     wOptions: WindowsOptions(),
@@ -62,6 +68,7 @@ class Coffre {
   static late Coffre instance;
   final _n = Noyau.instance;
   final Map<String, Uint8List> _clesEnMemoire = {};
+  final Map<String, Future<Uint8List>> _clesEnCours = {};
   final Map<String, Future<void>> _ecritures = {};
 
   static final _nomValide = RegExp(r'^[A-Za-z0-9_-]{1,80}$');
@@ -74,9 +81,12 @@ class Coffre {
   File _fichier(String espace, String nom) => File('${dossier.path}${Platform.pathSeparator}${_verifier(espace)}${Platform.pathSeparator}${_verifier(nom)}.btp');
   List<int> _aad(String espace, String nom) => utf8.encode('btp|$espace|$nom');
 
-  Future<Uint8List> _cle(String espace) async {
-    final enMemoire = _clesEnMemoire[espace];
-    if (enMemoire != null) return enMemoire;
+  /// Clé de l'espace. Les demandes simultanées attendent la MÊME ouverture : sinon chacune créerait sa clé
+  /// et les fichiers scellés avec une clé remplacée seraient perdus.
+  Future<Uint8List> _cle(String espace) async =>
+      _clesEnMemoire[espace] ?? await (_clesEnCours[espace] ??= _ouvrirCle(espace).whenComplete(() { _clesEnCours.remove(espace); }));
+
+  Future<Uint8List> _ouvrirCle(String espace) async {
     final nomCle = 'btp_cle_${_verifier(espace)}';
     final texte = await cles.lire(nomCle);
     Uint8List cle;

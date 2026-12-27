@@ -11,6 +11,10 @@ jobs:
   essai:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        verrou: [sans-code, avec-code]
     steps:
       - uses: actions/checkout@v4
       - name: Dernier APK construit
@@ -18,4 +22,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 52033760202 -n BuildTrackingPro-Android -D sortie
       - run: sudo chmod 666 /dev/kvm
-      - run: DIAGNOSTIC=1 bash natif/outils/essai_android.sh sortie/*.apk
+      - run: DIAGNOSTIC=1 bash natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}

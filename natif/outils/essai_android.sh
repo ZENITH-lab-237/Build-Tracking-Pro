@@ -1,13 +1,16 @@
 #!/bin/bash
 # Essai RÉEL de l'APK sur un téléphone Android virtuel (GitHub Actions, machine Linux avec KVM).
 #
-#   outils/essai_android.sh chemin/BuildTrackingPro-x.y.z.apk
+#   outils/essai_android.sh chemin/BuildTrackingPro-x.y.z.apk [sans-code|avec-code]
+#
+# « avec-code » : téléphone protégé par un code PIN (le cas courant). Le coffre d'Android (Keystore) ne se
+# comporte pas pareil dans les deux cas : les deux sont essayés.
 #
 # Étapes : installer, démarrer, ouvrir l'entreprise DEMO sur le serveur, taper au clavier un compte qui
 # n'existe pas (le serveur doit le refuser), relancer, désinstaller. Le texte de l'écran est lu par le
 # service d'accessibilité d'Android : les captures d'écran sont interdites par l'application (FLAG_SECURE).
 set -u
-APK=$1; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
+APK=$1; VERROU=${2:-sans-code}; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
 SDK=${ANDROID_HOME:-/usr/local/lib/android/sdk}
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"; ECRAN=$(mktemp); ECHEC=0
@@ -59,7 +62,7 @@ for n in re.findall(r'<node [^>]*>', open(sys.argv[1], errors='replace').read())
     print('  ', g('class').split('.')[-1], repr(g('text') or g('content-desc'))[:70], g('bounds'))
 PY
   fi
-  [ $ECHEC = 0 ] || adb logcat -d | grep -E "flutter|AndroidRuntime|DEBUG|Keystore|keystore|buildtracking" | grep -v uiautomator | tail -40
+  [ $ECHEC = 0 ] || adb logcat -d | grep -E "flutter|FlutterSecureStorage|AESCipher|FATAL|Fatal signal|KeyStoreException|biometric|BiometricPrompt" | grep -v uiautomator | tail -40
   adb emu kill >/dev/null 2>&1; exit $ECHEC
 }
 
@@ -70,14 +73,20 @@ emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftsh
 timeout 240 adb wait-for-device
 for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "ÉCHEC  le téléphone virtuel ne démarre pas"; tail -20 emulateur.log; exit 1; }
-adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_keyboard 0; adb shell svc power stayon true
+if [ "$VERROU" = avec-code ]; then
+  adb shell locksettings set-pin 1234 | grep -qi 'pin set' && ok 'téléphone protégé par un code PIN' || ko 'code PIN non posé'
+  # Éteindre, rallumer et déverrouiller, comme une vraie personne
+  adb shell input keyevent 223; sleep 2; adb shell input keyevent 224; sleep 1; adb shell input keyevent 82; sleep 2
+  adb shell input text 1234; adb shell input keyevent 66; sleep 3
+fi
 
 adb install -r "$APK" | grep -q Success && ok 'APK installé' || { ko 'installation refusée'; bilan; }
 adb logcat -c; adb shell am start -W -n "$PAQUET/.MainActivity" | grep -q 'Status: ok' && ok "l'application démarre" || ko 'démarrage impossible'
 attendre 'code de votre entreprise' 60 && ok 'cœur de sécurité C et coffre chiffré ouverts, écran « Bienvenue » affiché' || { ko 'écran « Bienvenue » absent'; bilan; }
 
 toucher 'Essayer la d'
-attendre 'Se connecter' 40 && ok 'serveur joint et entreprise DEMO ouverte : écran de connexion affiché' || { ko "l'entreprise DEMO ne s'ouvre pas"; bilan; }
+attendre 'Se connecter' 60 && ok 'serveur joint et entreprise DEMO ouverte : écran de connexion affiché' || { ko "l'entreprise DEMO ne s'ouvre pas"; bilan; }
 
 toucher champ:1; sleep 1; adb shell input text 'essai.inconnu'; sleep 1
 lire; grep -q 'essai.inconnu' "$ECRAN" && ok 'saisie au clavier' || ko "le texte tapé n'apparaît pas"

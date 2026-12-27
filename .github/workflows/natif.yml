@@ -143,10 +143,14 @@ jobs:
 
   # L'APK est essayé pour de vrai sur un téléphone virtuel : installation, démarrage, serveur, clavier
   essai-android:
-    name: Essai de l'APK
+    name: Essai de l'APK (téléphone ${{ matrix.verrou }})
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        verrou: [sans-code, avec-code]
     steps:
       - uses: actions/checkout@v4
 
@@ -159,7 +163,7 @@ jobs:
         run: sudo chmod 666 /dev/kvm
 
       - name: Installer, démarrer, ouvrir DEMO, relancer, désinstaller
-        run: natif/outils/essai_android.sh sortie/*.apk
+        run: natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
 
   windows:
     name: Windows
