@@ -5,6 +5,7 @@
 #   2. Android : APK de production (code réduit et brouillé). Signé avec la clé de l'entreprise si les
 #      secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD
 #      existent ; sinon signé avec une clé de test (installable, mais à ne pas distribuer).
+#      L'APK est ensuite essayé sur un téléphone virtuel (natif/outils/essai_android.sh).
 #   3. Windows : installateur .exe (un seul fichier, essayé pour de vrai : installation, démarrage,
 #      désinstallation) et la même application en .zip (dossier prêt à lancer).
 #
@@ -139,6 +140,47 @@ jobs:
       - name: Effacer la clé de signature
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/entreprise.jks"
+
+  # L'APK est essayé pour de vrai sur un téléphone virtuel : installation, démarrage, serveur, clavier
+  essai-android:
+    name: Essai de l'APK (${{ matrix.nom }}, ${{ matrix.verrou }})
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Animations coupées à partir d'Android 10 : sans vraie carte graphique, l'émulateur lui-même s'arrête
+        # pendant les fondus d'écran (réglage habituel des essais automatiques Android)
+        include:
+          - { nom: Android 9, api: 28, verrou: avec-code, animations: oui }
+          - { nom: Android 11, api: 30, verrou: sans-code, animations: non }
+          - { nom: Android 14, api: 34, verrou: sans-code, animations: non }
+          - { nom: Android 15, api: 35, verrou: avec-code, animations: non }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: BuildTrackingPro-Android
+          path: sortie
+
+      - name: Accélération matérielle (KVM)
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Installer, démarrer, ouvrir DEMO, relancer, désinstaller
+        run: |
+          # Code 2 = l'émulateur s'est arrêté tout seul (ni bon ni mauvais) : on recommence, 3 fois au plus.
+          # Un défaut de l'application (code 1) n'est JAMAIS rejoué.
+          for n in 1 2 3; do
+            c=0; natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }} || c=$?
+            [ $c = 2 ] || exit $c
+            echo "::warning::Émulateur arrêté tout seul, essai $n sans résultat"
+          done
+          exit 2
+        env:
+          IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
+          ANIMATIONS: ${{ matrix.animations }}
 
   windows:
     name: Windows

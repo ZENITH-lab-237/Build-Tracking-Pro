@@ -5,6 +5,18 @@ import 'dart:io';
 import 'package:build_tracking_pro/securite/coffre.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Coffre du système lent (le Keystore d'Android met parfois plus d'une seconde)
+class GardeClesLente extends GardeClesMemoire {
+  int ecritures = 0;
+  @override
+  Future<String?> lire(String cle) => Future.delayed(const Duration(milliseconds: 20), () => super.lire(cle));
+  @override
+  Future<void> ecrire(String cle, String valeur) {
+    ecritures++;
+    return Future.delayed(const Duration(milliseconds: 20), () => super.ecrire(cle, valeur));
+  }
+}
+
 void main() {
   late Directory dossier;
   late GardeClesMemoire cles;
@@ -25,6 +37,17 @@ void main() {
     final brut = String.fromCharCodes(fichier('DEMO', 'chantiers').readAsBytesSync());
     expect(brut.contains('Akwa'), isFalse);
     expect(cles.valeurs.keys, contains('btp_cle_DEMO'));
+  });
+
+  test('premières écritures simultanées : une seule clé, tout reste lisible au démarrage suivant', () async {
+    final lentes = GardeClesLente();
+    final c = Coffre(cles: lentes, dossier: dossier);
+    await Future.wait([for (var i = 0; i < 6; i++) c.ecrire('DEMO', 'fichier$i', 'contenu $i')]);
+    expect(lentes.ecritures, 1);
+    final apres = Coffre(cles: lentes, dossier: dossier); // application relancée
+    for (var i = 0; i < 6; i++) {
+      expect(await apres.lire('DEMO', 'fichier$i'), 'contenu $i');
+    }
   });
 
   test('fichier altéré : ignoré (jamais de données douteuses)', () async {

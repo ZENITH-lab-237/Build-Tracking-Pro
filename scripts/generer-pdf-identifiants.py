@@ -43,7 +43,7 @@ corps = S('c')
 petit = S('p', size=8.3, leading=11, color=DOUX)
 cell = S('cell', size=8, leading=10)
 cellB = S('cellB', font='Sans-B', size=8, leading=10)
-mono = S('mono', font='Mono-B', size=8.6, leading=11)
+mono = S('mono', font='Mono-B', size=8.6, leading=11, splitLongWords=0)
 entete_cell = S('eh', font='Sans-B', size=8, leading=10, color=colors.white)
 
 ACCES = {
@@ -84,7 +84,7 @@ def tableau(lignes):
     for c in lignes:
         data.append([Paragraph(c['nom'], cellB), Paragraph(c['fonction'], cell), Paragraph(c['identifiant'], mono),
                      Paragraph(c['motDePasse'].replace('&', '&amp;').replace('<', '&lt;'), mono), Paragraph(ACCES[c['role']], cell)])
-    t = Table(data, colWidths=[29 * mm, 29 * mm, 37 * mm, 30 * mm, 49 * mm], repeatRows=1)
+    t = Table(data, colWidths=[27 * mm, 28 * mm, 35 * mm, 37 * mm, 47 * mm], repeatRows=1)
     t.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), ENCRE), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, FOND]),
@@ -118,7 +118,7 @@ histoire = [
   Spacer(1, 6),
   Paragraph(f'1. Ouvrez l\'application à sa <b>nouvelle adresse</b> : <b>{ADRESSE}</b>', corps),
   Paragraph('2. Saisissez le <b>code entreprise DEMO</b> (première fois seulement), puis l\'<b>identifiant</b> et le <b>mot de passe</b> exactement comme écrits ci-dessous '
-            '(majuscules et symboles comptent).', corps),
+            '(une majuscule au début, des tirets, deux chiffres à la fin).', corps),
   Paragraph('3. Après 5 erreurs, le compte est bloqué 5 minutes. Sans activité pendant 30 minutes, la session se ferme.', corps),
   Paragraph('4. Chacun peut changer son mot de passe dans « Mon compte » : le mot de passe de ce document ne marche alors plus. '
             'Pour une démonstration partagée, gardez les mots de passe d\'origine.', corps),

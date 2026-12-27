@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../config.dart';
+import '../../../outils/diagnostic.dart';
 import '../../../securite/deverrouillage.dart';
 import '../../../services/serveur.dart';
 import '../../../services/session.dart';
@@ -113,8 +114,11 @@ class _EcranEntrepriseState extends State<EcranEntreprise> {
       await Session.instance.choisirEntreprise(code ?? _code.text);
     } on ErreurSession catch (e) {
       setState(() { _erreur = e.message; _secousse++; });
-    } on ErreurServeur catch (e) {
-      setState(() { _erreur = e.message; _secousse++; });
+    } catch (e) {
+      // Aucune erreur ne doit rester muette (serveur, coffre de l'appareil...)
+      Diagnostic.noter('entreprise', e);
+      if (!mounted) return;
+      setState(() { _erreur = messageErreur(e, 'Ouverture impossible sur cet appareil. Réessayez.'); _secousse++; });
     }
   }
 
@@ -472,6 +476,8 @@ class _EcranChangementMdpState extends State<EcranChangementMdp> {
       if (mounted) message(context, 'Mot de passe enregistré.', succes: true);
     } on ErreurSession catch (e) {
       setState(() => _erreur = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _erreur = messageErreur(e, 'Changement impossible pour le moment. Réessayez.'));
     }
   }
 
