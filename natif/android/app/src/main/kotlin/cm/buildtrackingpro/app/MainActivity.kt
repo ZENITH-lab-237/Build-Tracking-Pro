@@ -1,10 +1,11 @@
 package cm.buildtrackingpro.app
 
-import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.dart.DartExecutor
 
 /**
  * Activité principale de Build Tracking Pro (Android).
@@ -22,24 +23,31 @@ import io.flutter.embedding.engine.FlutterEngine
  */
 class MainActivity : FlutterFragmentActivity() {
     companion object {
-        private var moteur: FlutterEngine? = null
+        private const val MOTEUR = "btp"
         private var proprietaire: MainActivity? = null
     }
 
-    override fun provideFlutterEngine(context: Context): FlutterEngine =
-        moteur ?: FlutterEngine(context.applicationContext).also { moteur = it }
+    // Moteur « en cache » : la seule voie par laquelle Flutter ne le détruit pas lui-même avec l'écran
+    override fun getCachedEngineId(): String = MOTEUR
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         proprietaire = this
+        val cache = FlutterEngineCache.getInstance()
+        if (!cache.contains(MOTEUR)) {
+            val moteur = FlutterEngine(applicationContext)
+            moteur.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
+            cache.put(MOTEUR, moteur)
+        }
         super.onCreate(savedInstanceState)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (!isChangingConfigurations && proprietaire === this) {
-            moteur?.destroy()
-            moteur = null
+            val cache = FlutterEngineCache.getInstance()
+            cache.get(MOTEUR)?.destroy()
+            cache.remove(MOTEUR)
             proprietaire = null
         }
     }
