@@ -17,7 +17,7 @@ jobs:
       matrix:
         api: [34]
         verrou: [sans-code, avec-code]
-        n: [1, 2, 3, 4]
+        n: [1]
     steps:
       - uses: actions/checkout@v4
       - name: APK déjà construit

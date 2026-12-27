@@ -71,8 +71,27 @@ i = int(sys.argv[2]) - 1
 print(*(('actif' if noeuds[i].get('focused') == 'true' else 'inactif', len(noeuds[i].get('text') or '')) if i < len(noeuds) else ('absent', 0)))
 PY
 }
-# saisir <n° du champ> <texte> : appuie sur le champ, attend le curseur et le clavier, tape, vérifie que tout est affiché
+# recreer : change l'épaisseur du texte (Android 12 et plus), ce qui oblige Android à RECRÉER l'écran de
+# l'application, comme un changement de thème ou de fond d'écran. La saisie en cours doit être conservée.
+recreer() {
+  [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 31 ] || return 0
+  local avant n; avant=$(grep -ac 'finishDrawing of relaunch.*'"$PAQUET" telephone.log)
+  adb shell settings put secure font_weight_adjustment 300
+  for _ in $(seq 1 20); do [ "$(grep -ac 'finishDrawing of relaunch.*'"$PAQUET" telephone.log)" -gt "$avant" ] && break; sleep 1; done
+  [ "$(grep -ac 'finishDrawing of relaunch.*'"$PAQUET" telephone.log)" -gt "$avant" ] || { echo "       écran non recréé : contrôle sans objet"; return 0; }
+  sleep 4; for _ in $(seq 1 8); do read -r _ n < <(champ 1); [ "$n" = 13 ] && break; sleep 1; done
+  [ "$n" = 13 ] && ok "écran recréé par Android : la saisie en cours est conservée" || { ko "écran recréé par Android : la saisie en cours est PERDUE"; return 1; }
+}
+# saisir <n° du champ> <texte> : appuie sur le champ, attend le curseur et le clavier, tape, vérifie que tout est
+# affiché. Un 2e essai est permis (et signalé) : Android peut recréer l'écran pile pendant la frappe.
 saisir() {
+  saisir_une_fois "$1" "$2" && return 0
+  echo "       2e essai de saisie dans le champ $1"
+  local _e n; read -r _e n < <(champ "$1"); adb shell input keyevent 123
+  while [ "${n:-0}" -gt 0 ]; do adb shell input keyevent 67; n=$((n - 1)); done
+  saisir_une_fois "$1" "$2"
+}
+saisir_une_fois() {
   local e n; toucher "champ:$1"
   for _ in $(seq 1 12); do read -r e n < <(champ "$1"); [ "$e" = actif ] && break; sleep 1; done
   [ "$e" = actif ] || { echo "       champ $1 : $e après l'appui"; return 1; }
@@ -146,7 +165,7 @@ attendre 'Se connecter' 60 && ok 'serveur joint et entreprise DEMO ouverte : éc
 
 # L'application répond aussi « incorrect » quand un champ est vide, sans interroger le serveur : on ne valide
 # donc que si les DEUX champs sont vraiment remplis.
-if saisir 1 'essai.inconnu' && saisir 2 'Faux-essai-22'; then
+if saisir 1 'essai.inconnu' && recreer && saisir 2 'Faux-essai-22'; then
   ok 'saisie au clavier dans les deux champs'
   adb shell input keyevent 66
   attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'

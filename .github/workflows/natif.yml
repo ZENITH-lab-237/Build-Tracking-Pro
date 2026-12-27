@@ -169,7 +169,15 @@ jobs:
         run: sudo chmod 666 /dev/kvm
 
       - name: Installer, démarrer, ouvrir DEMO, relancer, désinstaller
-        run: natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
+        run: |
+          # Code 2 = l'émulateur s'est arrêté tout seul (ni bon ni mauvais) : on recommence, 3 fois au plus.
+          # Un défaut de l'application (code 1) n'est JAMAIS rejoué.
+          for n in 1 2 3; do
+            c=0; natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }} || c=$?
+            [ $c = 2 ] || exit $c
+            echo "::warning::Émulateur arrêté tout seul, essai $n sans résultat"
+          done
+          exit 2
         env:
           IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
           ANIMATIONS: ${{ matrix.animations }}
