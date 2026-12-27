@@ -126,8 +126,10 @@ adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.M
 attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
 
 sleep 2; GRAVES="Process: $PAQUET|Fatal signal.*(buildtracking|$PAQUET)|ANR in $PAQUET|E flutter "
-if grep -aqE "$GRAVES" telephone.log; then
-  ko 'erreur grave dans le journal du téléphone :'; grep -aE -A14 "$GRAVES" telephone.log | cut -c1-240 | head -60
+# « EGL Error: Success » : message sans gravité du moteur Flutter au démarrage (le code veut dire « réussi »)
+grep -av 'EGL Error: Success' telephone.log > journal_utile.log
+if grep -aqE "$GRAVES" journal_utile.log; then
+  ko 'erreur grave dans le journal du téléphone :'; grep -aE -A14 "$GRAVES" journal_utile.log | cut -c1-240 | head -60
 else ok 'aucun plantage dans le journal du téléphone'; fi
 adb uninstall "$PAQUET" | grep -q Success && ok 'désinstallation propre' || ko 'désinstallation'
 bilan

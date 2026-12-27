@@ -143,14 +143,20 @@ jobs:
 
   # L'APK est essayé pour de vrai sur un téléphone virtuel : installation, démarrage, serveur, clavier
   essai-android:
-    name: Essai de l'APK (téléphone ${{ matrix.verrou }})
+    name: Essai de l'APK (${{ matrix.nom }}, ${{ matrix.verrou }})
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        verrou: [sans-code, avec-code]
+        # Animations coupées à partir d'Android 10 : sans vraie carte graphique, l'émulateur lui-même s'arrête
+        # pendant les fondus d'écran (réglage habituel des essais automatiques Android)
+        include:
+          - { nom: Android 9, api: 28, verrou: avec-code, animations: oui }
+          - { nom: Android 11, api: 30, verrou: sans-code, animations: non }
+          - { nom: Android 14, api: 34, verrou: sans-code, animations: non }
+          - { nom: Android 15, api: 35, verrou: avec-code, animations: non }
     steps:
       - uses: actions/checkout@v4
 
@@ -164,6 +170,9 @@ jobs:
 
       - name: Installer, démarrer, ouvrir DEMO, relancer, désinstaller
         run: natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
+        env:
+          IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
+          ANIMATIONS: ${{ matrix.animations }}
 
   windows:
     name: Windows
