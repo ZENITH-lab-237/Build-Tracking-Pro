@@ -1,0 +1,70 @@
+#!/bin/bash
+# Essai RÉEL de l'APK sur un téléphone Android virtuel (GitHub Actions, machine Linux avec KVM).
+#
+#   outils/essai_android.sh chemin/BuildTrackingPro-x.y.z.apk
+#
+# Étapes : installer, démarrer, ouvrir l'entreprise DEMO sur le serveur, taper au clavier un compte qui
+# n'existe pas (le serveur doit le refuser), relancer, désinstaller. Le texte de l'écran est lu par le
+# service d'accessibilité d'Android : les captures d'écran sont interdites par l'application (FLAG_SECURE).
+set -u
+APK=$1; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
+SDK=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"; ECRAN=$(mktemp); ECHEC=0
+ok() { echo "ok     $1"; }
+ko() { echo "ÉCHEC  $1"; ECHEC=1; }
+
+lire() { adb shell uiautomator dump /sdcard/ecran.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ecran.xml > "$ECRAN" 2>/dev/null; }
+textes() { python3 - "$ECRAN" <<'PY'
+import re, sys, html
+t = open(sys.argv[1], encoding='utf-8', errors='replace').read()
+print(' | '.join(dict.fromkeys(html.unescape(x).replace('\n', ' ') for x in re.findall(r'(?:text|content-desc|hint)="([^"]+)"', t)))[:900])
+PY
+}
+# attendre <texte> <secondes> : le texte est-il affiché ?
+attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ]; do lire && grep -qi -- "$1" "$ECRAN" && return 0; sleep 1; done; return 1; }
+# toucher <texte> : appuie au centre du plus petit élément qui porte ce texte
+toucher() {
+  local p; p=$(python3 - "$ECRAN" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as E
+zones = []
+for n in E.parse(sys.argv[1]).iter('node'):
+    if any(sys.argv[2].lower() in (n.get(k) or '').lower() for k in ('text', 'content-desc', 'hint')):
+        a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
+        zones.append(((c - a) * (d - b), (a + c) // 2, (b + d) // 2))
+if zones: print(*min(zones)[1:])
+PY
+  ); [ -n "$p" ] && adb shell input tap $p; }
+bilan() {
+  echo "écran : $(textes)"
+  [ $ECHEC = 0 ] || adb logcat -d -t 400 | grep -E "flutter|AndroidRuntime|DEBUG|$PAQUET" | tail -60
+  adb emu kill >/dev/null 2>&1; exit $ECHEC
+}
+
+echo "Préparation du téléphone virtuel (Android 14)…"
+yes 2>/dev/null | sdkmanager --install platform-tools emulator "$IMAGE" >/dev/null 2>&1
+echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_6 --force >/dev/null 2>&1 || { echo "ÉCHEC  création du téléphone virtuel"; exit 1; }
+emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulateur.log 2>&1 &
+timeout 240 adb wait-for-device
+for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "ÉCHEC  le téléphone virtuel ne démarre pas"; tail -20 emulateur.log; exit 1; }
+adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_keyboard 0
+
+adb install -r "$APK" | grep -q Success && ok 'APK installé' || { ko 'installation refusée'; bilan; }
+adb logcat -c; adb shell am start -W -n "$PAQUET/.MainActivity" | grep -q 'Status: ok' && ok "l'application démarre" || ko 'démarrage impossible'
+attendre 'Code entreprise' 60 && ok 'cœur de sécurité C et coffre chiffré ouverts, écran « Code entreprise » affiché' || { ko 'écran « Code entreprise » absent'; bilan; }
+
+toucher 'Essayer la d'
+attendre 'Se connecter' 40 && ok 'serveur joint et entreprise DEMO ouverte : écran de connexion affiché' || { ko "l'entreprise DEMO ne s'ouvre pas"; bilan; }
+
+toucher 'Identifiant'; sleep 1; adb shell input text 'essai.inconnu'; sleep 1
+lire; grep -q 'essai.inconnu' "$ECRAN" && ok 'saisie au clavier' || ko "le texte tapé n'apparaît pas"
+toucher 'Mot de passe'; sleep 1; adb shell input text 'Faux-essai-22'; adb shell input keyevent 66
+attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
+
+adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
+attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
+
+adb logcat -d | grep -qE "FATAL EXCEPTION|Fatal signal.*$PAQUET|E/flutter" && ko 'erreur grave dans le journal du téléphone' || ok 'aucun plantage dans le journal du téléphone'
+adb uninstall "$PAQUET" | grep -q Success && ok 'désinstallation propre' || ko 'désinstallation'
+bilan

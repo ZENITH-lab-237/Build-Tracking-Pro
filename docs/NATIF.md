@@ -144,6 +144,8 @@ Captures d'écran (Linux, données fictives) : `outils/reconstruire_linux.sh lib
   Pour une version **signée** (mises à jour sans désinstaller), ajouter dans GitHub les secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` ;
   sans eux, l'APK est signé avec une clé de test.
+  L'APK est essayé sur un téléphone virtuel à chaque construction (`outils/essai_android.sh`) : installation,
+  démarrage, ouverture de DEMO sur le serveur, saisie au clavier, nouveau démarrage, désinstallation.
 - **Windows** : lancer `BuildTrackingPro-Installation-x.y.z.exe` (Windows 10 ou 11, 64 bits). Pas besoin d'être
   administrateur ; les composants Microsoft Visual C++ sont inclus.
   Windows SmartScreen peut avertir tant que l'application n'est pas signée par un certificat de développeur.
