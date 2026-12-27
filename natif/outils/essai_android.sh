@@ -74,6 +74,9 @@ timeout 240 adb wait-for-device
 for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "ÉCHEC  le téléphone virtuel ne démarre pas"; tail -20 emulateur.log; exit 1; }
 adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_keyboard 0; adb shell svc power stayon true
+# Machine lente : les alertes « ... ne répond pas » du système (lanceur d'Android) masqueraient l'application.
+# Un vrai plantage de l'application reste détecté dans le journal (dernière étape).
+adb shell settings put global hide_error_dialogs 1; sleep 15
 if [ "$VERROU" = avec-code ]; then
   adb shell locksettings set-pin 1234 | grep -qi 'pin set' && ok 'téléphone protégé par un code PIN' || ko 'code PIN non posé'
   # Éteindre, rallumer et déverrouiller, comme une vraie personne
@@ -96,6 +99,6 @@ attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message af
 adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
 attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
 
-adb logcat -d | grep -qE "FATAL EXCEPTION|Fatal signal.*$PAQUET|E/flutter" && ko 'erreur grave dans le journal du téléphone' || ok 'aucun plantage dans le journal du téléphone'
+adb logcat -d | grep -qE "Process: $PAQUET|Fatal signal.*(buildtracking|$PAQUET)|ANR in $PAQUET|E flutter " && ko 'erreur grave dans le journal du téléphone' || ok 'aucun plantage dans le journal du téléphone'
 adb uninstall "$PAQUET" | grep -q Success && ok 'désinstallation propre' || ko 'désinstallation'
 bilan
