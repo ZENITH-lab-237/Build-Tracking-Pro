@@ -171,6 +171,13 @@ if saisir 1 'essai.inconnu' && recreer && saisir 2 'Faux-essai-22'; then
   attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message affiché' || ko 'pas de réponse à un mot de passe faux'
 else ko "saisie au clavier impossible"; bilan; fi
 
+# « Mot de passe oublié ? » (provisoire, DEMO) : l'écran s'ouvre, et Retour ramène à la connexion sans quitter
+toucher 'Mot de passe oubli'
+if attendre 'Revenir' 30; then
+  adb shell input keyevent 4
+  attendre 'Se connecter' 30 && ok '« Mot de passe oublié ? » s'"'"'ouvre, Retour ramène à la connexion' || ko '« Mot de passe oublié ? » : Retour ne ramène pas à la connexion'
+else ko '« Mot de passe oublié ? » ne s'"'"'ouvre pas'; fi
+
 # Quitter avec le bouton Retour (le 1er appui ferme le clavier), puis rouvrir
 devant() { adb shell dumpsys window | grep -E 'mCurrentFocus' | grep -q "$PAQUET"; }
 for _ in 1 2 3 4; do devant || break; adb shell input keyevent 4; sleep 3; done

@@ -464,6 +464,28 @@ export async function changerMotDePasse(ancien, nouveau, { force = false } = {})
 }
 
 /**
+ * « Mot de passe oublié ? » (démonstration seulement) : nouveau mot de passe avec le CODE DE SECOURS.
+ * Le serveur vérifie le code et change le mot de passe ; ensuite seulement, le compte gardé sur cet
+ * appareil est mis à jour (l'ancien mot de passe n'y marche plus, le blocage après 5 erreurs est levé).
+ */
+export async function reinitialiserAvecCodeSecours(identifiant, codeSecours, nouveau) {
+  const id = String(identifiant || '').trim().toLowerCase();
+  const code = String(codeSecours || '').replace(/\D/g, '');
+  if (!id) throw new Error('Saisissez votre identifiant.');
+  if (code.length !== 8) throw new Error('Le code de secours contient 8 chiffres.');
+  const probleme = verifierSolidite(nouveau);
+  if (probleme) throw new Error(probleme);
+  await serveur.motDePasseOublie(id, code, nouveau);
+  const u = (await db.toutLire('utilisateurs')).find((c) => c.identifiant === id);
+  if (u) {
+    await db.ecrire('utilisateurs', {
+      ...u, mdp: await preparerMotDePasse(nouveau), doitChangerMdp: false, jetonSession: null,
+      tentativesEchouees: 0, bloqueJusqua: null, mdpModifieLe: new Date().toISOString(),
+    });
+  }
+}
+
+/**
  * Surveille l'activité (toucher, clavier). Sans activité pendant
  * DELAI_INACTIVITE_MS, on déconnecte et on appelle surExpiration().
  */

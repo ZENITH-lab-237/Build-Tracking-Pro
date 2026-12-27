@@ -208,6 +208,8 @@ class _EcranConnexionState extends State<EcranConnexion> {
   final _mdp = TextEditingController();
   String? _erreur;
   int _secousse = 0;
+  /// « Mot de passe oublié ? » ouvert à la place du formulaire (démonstration seulement)
+  bool _oubli = false;
 
   @override
   void initState() {
@@ -241,6 +243,15 @@ class _EcranConnexionState extends State<EcranConnexion> {
   Widget build(BuildContext context) {
     final s = Session.instance;
     final e = s.entreprise;
+    final secours = serveurPour(e?.code ?? '').codeSecours;
+    if (_oubli && secours) {
+      return _MotDePasseOublie(identifiant: _id.text, retour: () => setState(() => _oubli = false), change: (id, mdp) async {
+        _id.text = id;
+        _mdp.text = mdp;
+        setState(() => _oubli = false);
+        await _connecter();
+      });
+    }
     return FondConnexion(
       titre: 'Connexion',
       sousTitre: e == null ? null : e.code == 'DEMO' ? 'Démonstration — données fictives' : e.sigle,
@@ -260,7 +271,15 @@ class _EcranConnexionState extends State<EcranConnexion> {
             ),
             const SizedBox(height: 12),
             ChampMotDePasse(controleur: _mdp, onSubmitted: (_) => _connecter()),
-            const SizedBox(height: 18),
+            if (secours)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() { _erreur = null; _mdp.clear(); _oubli = true; }),
+                  child: const Text('Mot de passe oublié ?'),
+                ),
+              ),
+            SizedBox(height: secours ? 8 : 18),
             BoutonAction(texte: 'Se connecter', icone: Icons.login_rounded, onPressed: _connecter),
             const SizedBox(height: 14),
             Row(children: [
@@ -276,6 +295,101 @@ class _EcranConnexionState extends State<EcranConnexion> {
               icon: const Icon(Icons.swap_horiz_rounded),
               label: const Text('Changer d\'entreprise'),
             ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/* ================================ Mot de passe oublié ================================ */
+
+/// Nouveau mot de passe avec le code de secours (PROVISOIRE, démonstration seulement : à retirer au
+/// lancement avec [Serveur.codeSecours]). Le code est vérifié par le serveur, jamais par l'application.
+class _MotDePasseOublie extends StatefulWidget {
+  const _MotDePasseOublie({required this.identifiant, required this.retour, required this.change});
+  final String identifiant;
+  final VoidCallback retour;
+  /// Changement accepté par le serveur : connexion directe
+  final Future<void> Function(String identifiant, String motDePasse) change;
+
+  @override
+  State<_MotDePasseOublie> createState() => _MotDePasseOublieState();
+}
+
+class _MotDePasseOublieState extends State<_MotDePasseOublie> {
+  late final _id = TextEditingController(text: widget.identifiant.trim());
+  final _code = TextEditingController(), _n1 = TextEditingController(), _n2 = TextEditingController();
+  String? _erreur;
+  int _secousse = 0;
+
+  Future<void> _valider() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _erreur = null);
+    String? probleme;
+    if (_n1.text != _n2.text) {
+      probleme = 'Les deux mots de passe ne sont pas identiques.';
+    } else {
+      try {
+        await Session.instance.reinitialiserAvecCodeSecours(_id.text, _code.text, _n1.text);
+      } on ErreurSession catch (e) {
+        probleme = e.message;
+      } catch (e) {
+        probleme = messageErreur(e, 'Changement impossible pour le moment. Réessayez.');
+      }
+    }
+    if (!mounted) return;
+    if (probleme != null) { setState(() { _erreur = probleme; _secousse++; }); return; }
+    message(context, 'Nouveau mot de passe enregistré.', succes: true);
+    await widget.change(_id.text.trim(), _n1.text);
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_id, _code, _n1, _n2]) { c.dispose(); }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Bouton Retour d'Android : revenir à la connexion, sans quitter l'application
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (fait, _) { if (!fait) widget.retour(); },
+      child: FondConnexion(
+        titre: 'Mot de passe oublié',
+        sousTitre: 'Le code de secours a 8 chiffres. Il est à la dernière page du document des identifiants.',
+        child: Secousse(
+          declencheur: _secousse,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _Erreur(_erreur),
+            TextField(
+              controller: _id,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Identifiant', prefixIcon: Icon(Icons.person_outline_rounded)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _code,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')), LengthLimitingTextInputFormatter(12)],
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Code de secours', prefixIcon: Icon(Icons.vpn_key_outlined)),
+            ),
+            const SizedBox(height: 12),
+            ChampMotDePasse(controleur: _n1, libelle: 'Nouveau mot de passe', jauge: true, nouveau: true),
+            const SizedBox(height: 12),
+            ChampMotDePasse(controleur: _n2, libelle: 'Confirmer', nouveau: true, onSubmitted: (_) => _valider()),
+            const SizedBox(height: 10),
+            Text('Au moins 10 caractères, avec une minuscule, une majuscule, un chiffre et un symbole.', style: context.t.bodySmall),
+            const SizedBox(height: 18),
+            BoutonAction(texte: 'Changer et me connecter', icone: Icons.check_rounded, onPressed: _valider),
+            const SizedBox(height: 6),
+            TextButton.icon(onPressed: widget.retour, icon: const Icon(Icons.arrow_back_rounded), label: const Text('Revenir à la connexion')),
           ]),
         ),
       ),

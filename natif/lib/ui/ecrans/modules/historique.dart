@@ -29,6 +29,7 @@ const _noms = {
 };
 const libellesAudit = {
   'compte.creation': 'Compte créé', 'compte.modification': 'Compte modifié', 'compte.reinit_mdp': 'Mot de passe réinitialisé',
+  'compte.mdp_oublie': 'Mot de passe changé avec le code de secours',
   'support.reinit_mdp': 'Mot de passe réinitialisé par le support', 'acces_support.demande': 'Accès support demandé',
   'acces_support.accorde': 'Accès support accordé', 'acces_support.refuse': 'Accès support refusé', 'acces_support.retire': 'Accès support retiré',
   'messagerie.purge': 'Anciens messages supprimés', 'entreprise.creation': 'Entreprise créée', 'entreprise.lien_filiale': 'Lien de filiale modifié',

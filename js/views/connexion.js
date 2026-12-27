@@ -4,14 +4,17 @@
  * - Les comptes sont créés par la direction ou l'équipe de maintenance (pas d'inscription libre).
  * - L'identifiant peut être mémorisé sur le téléphone (jamais le mot de passe).
  * - La vérification du mot de passe est faite dans js/auth.js.
+ * - « Mot de passe oublié ? » (démonstration seulement, provisoire) : nouveau mot de passe avec le code de secours.
  */
 
 import * as auth from '../auth.js';
 import { entreprise, logoHtml } from '../entreprise.js';
 import { icone } from '../icones.js';
-import { esc } from '../utils.js';
+import { esc, toast } from '../utils.js';
 import { codeCourant } from '../plateforme.js';
 import { changerEntreprise } from '../app.js';
+import { formulaire } from '../ui.js';
+import { codeSecoursPermis } from '../serveur.js';
 
 // Identifiant mémorisé : propre à chaque entreprise
 const cleIdentifiant = () => `btp_dernier_identifiant_${codeCourant()}`;
@@ -50,12 +53,43 @@ const ILLUSTRATION = `
     <path d="M20 270h390" stroke="currentColor" stroke-width="3" opacity=".6"/>
   </svg>`;
 
+/** Fenêtre « Mot de passe oublié ». Renvoie les valeurs saisies une fois le changement accepté, sinon null. */
+function demanderNouveauMotDePasse(identifiant) {
+  return formulaire({
+    titre: 'Mot de passe oublié',
+    ok: 'Enregistrer',
+    html: `
+      <p class="aide">Choisissez un nouveau mot de passe avec le <strong>code de secours</strong> de la démonstration
+        (8 chiffres, à la dernière page du document des identifiants).</p>
+      <label class="champ"><span>Identifiant</span>
+        <input name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc(identifiant)}" placeholder="ex. dg"></label>
+      <label class="champ"><span>Code de secours</span>
+        <input name="code" inputmode="numeric" autocomplete="off" maxlength="12" required placeholder="0000 0000"></label>
+      <label class="champ"><span>Nouveau mot de passe</span><input type="password" name="nouveau" autocomplete="new-password" required></label>
+      <label class="champ"><span>Confirmer le nouveau mot de passe</span><input type="password" name="confirmation" autocomplete="new-password" required></label>
+      <label class="case"><input type="checkbox" name="montrer"><span>Afficher ce que j'écris</span></label>
+      <p class="aide">Au moins 10 caractères, avec majuscules, minuscules, chiffres et un symbole.</p>`,
+    valider: async (v) => {
+      if (v.nouveau !== v.confirmation) return 'Les deux mots de passe ne sont pas identiques.';
+      try { await auth.reinitialiserAvecCodeSecours(v.identifiant, v.code, v.nouveau); return ''; } catch (err) { return err.message; }
+    },
+    apresOuverture: (dlg) => {
+      const f = dlg.querySelector('form');
+      if (identifiant) f.code.focus();
+      f.montrer.addEventListener('change', () => {
+        for (const champ of [f.nouveau, f.confirmation]) champ.type = f.montrer.checked ? 'text' : 'password';
+      });
+    },
+  });
+}
+
 export function afficher(conteneur, _params, surConnexion) {
   const ent = entreprise();
   const memorise = localStorage.getItem(cleIdentifiant()) || '';
   // Identifiant proposé après « Utiliser mon mot de passe » sur l'écran verrouillé (v0.12)
   const propose = sessionStorage.getItem('btp_identifiant_propose') || '';
   sessionStorage.removeItem('btp_identifiant_propose');
+  const secours = codeSecoursPermis();
 
   conteneur.innerHTML = `
     <section class="connexion">
@@ -94,6 +128,7 @@ export function afficher(conteneur, _params, surConnexion) {
               <button type="button" class="btn-icone" id="voir-mdp" aria-label="Afficher le mot de passe">${icone('oeil', 18)}</button>
             </span>
           </label>
+          ${secours ? '<button type="button" class="btn-lien connexion-oubli" id="btn-mdp-oublie">Mot de passe oublié ?</button>' : ''}
 
           <label class="case">
             <input type="checkbox" name="memoriser" ${memorise ? 'checked' : ''}>
@@ -106,8 +141,8 @@ export function afficher(conteneur, _params, surConnexion) {
 
           <div class="connexion-note">
             ${icone('info', 16)}
-            <span>Prototype de démonstration : toutes les données sont fictives.
-              Mot de passe oublié ? Demandez une réinitialisation à la direction ou au support technique.</span>
+            <span>${secours ? 'Démonstration : toutes les données sont fictives.'
+              : 'Mot de passe oublié ? Demandez une réinitialisation à la direction ou au support technique.'}</span>
           </div>
         </form>
       </div>
@@ -131,6 +166,16 @@ export function afficher(conteneur, _params, surConnexion) {
     champMdp.type = visible ? 'password' : 'text';
     voir.innerHTML = icone(visible ? 'oeil' : 'oeilBarre', 18);
     voir.setAttribute('aria-label', visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe');
+  });
+
+  // Mot de passe oublié : nouveau mot de passe avec le code de secours, puis connexion directe
+  conteneur.querySelector('#btn-mdp-oublie')?.addEventListener('click', async () => {
+    const v = await demanderNouveauMotDePasse(form.identifiant.value.trim());
+    if (!v) return;
+    toast('Nouveau mot de passe enregistré');
+    form.identifiant.value = v.identifiant.trim();
+    champMdp.value = v.nouveau;
+    form.requestSubmit();
   });
 
   form.addEventListener('submit', async (e) => {

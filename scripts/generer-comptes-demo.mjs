@@ -104,5 +104,7 @@ const entete = `/**
 `;
 writeFileSync('js/comptes-demo.js', `${entete}\nexport const COMPTES_DEMO = ${JSON.stringify(publics, null, 2)};\n`);
 mkdirSync('prive', { recursive: true });
-writeFileSync('prive/identifiants-demo.json', JSON.stringify({ genereLe: new Date().toISOString(), comptes: prives }, null, 2));
+// Le code de secours (scripts/generer-code-secours.mjs) est gardé : il ne dépend pas des mots de passe
+const avant = existsSync('prive/identifiants-demo.json') ? JSON.parse(readFileSync('prive/identifiants-demo.json', 'utf8')) : {};
+writeFileSync('prive/identifiants-demo.json', JSON.stringify({ ...avant, genereLe: new Date().toISOString(), comptes: prives }, null, 2));
 console.log(`${publics.length} comptes générés.`);

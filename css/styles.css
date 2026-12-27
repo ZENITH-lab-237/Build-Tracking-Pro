@@ -624,6 +624,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .connexion-form { width: 100%; max-width: 400px; }
 .connexion-form > * + * { margin-top: 16px; }
 .connexion-form h2 { font-size: 1.6rem; }
+.connexion-form > .connexion-oubli { display: block; margin: 4px 0 0 auto; min-height: 40px; }
+.connexion-form > .connexion-oubli + * { margin-top: 4px; }
 .connexion-note { display: flex; gap: 8px; padding: 12px; border-radius: 12px; background: var(--surface-2); color: var(--texte-doux); font-size: .82rem; }
 .ecran-centre { display: grid; place-items: center; min-height: 80dvh; }
 .icone-ronde { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--accent-doux); color: var(--accent); }

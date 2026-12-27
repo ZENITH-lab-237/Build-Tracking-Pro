@@ -32,7 +32,9 @@ export const PROJETS = {
   // antirobot : la connexion et l'écran du code entreprise demandent un jeton Cloudflare Turnstile
   // (vérifié par le serveur quand la clé secrète y est configurée). Pas sur le serveur de démonstration.
   production: { url: 'https://trecjiqogwlsbirccqan.supabase.co', cle: 'sb_publishable_jxiOIeES6Ax6ruuebIgYZw_7eixK-Oi', session: 'btp-serveur-session', antirobot: true },
-  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo', antirobot: false },
+  // codeSecours : « Mot de passe oublié ? » sur l'écran de connexion. PROVISOIRE, démonstration seulement :
+  // à retirer au lancement (voir supabase/README.md). Ne jamais l'activer sur la production.
+  demonstration: { url: 'https://jpuzsctvpphqaghncjvc.supabase.co', cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK', session: 'btp-serveur-session-demo', antirobot: false, codeSecours: true },
 };
 /** Serveur d'une entreprise (DEMO -> démonstration, toutes les autres -> production) */
 export const projetPour = (code) => (code === 'DEMO' ? PROJETS.demonstration : PROJETS.production);
@@ -213,6 +215,26 @@ export async function changerMotDePasse(nouveau) {
   const { error } = await sb().auth.updateUser({ password: nouveau });
   if (!error) await sb().rpc('mot_de_passe_choisi'); // plus de mot de passe temporaire, sur tous les téléphones
   return !error;
+}
+
+/** « Mot de passe oublié ? » est-il proposé pour l'entreprise ouverte ? (démonstration seulement) */
+export const codeSecoursPermis = () => Boolean(projetPour(codeCourant()).codeSecours);
+
+/**
+ * Nouveau mot de passe SANS l'ancien, avec le code de secours (fonction serveur « mot-de-passe-oublie »,
+ * démonstration seulement). C'est le serveur qui vérifie le code. Lance une erreur lisible en cas de refus.
+ */
+export async function motDePasseOublie(identifiant, codeSecours, motDePasse) {
+  if (!codeSecoursPermis()) throw new Error('Demandez une réinitialisation à la direction ou au support technique.');
+  if (!sb() || !navigator.onLine) throw new Error('Pas de réseau : le changement du mot de passe demande une connexion.');
+  let reponse;
+  try {
+    reponse = await avecDelai(sb().functions.invoke('mot-de-passe-oublie', { body: { identifiant, codeSecours, motDePasse } }), 30000);
+  } catch { throw new Error('Serveur injoignable, réessayez.'); }
+  if (!reponse.error) return;
+  let message = '';
+  try { message = (await reponse.error.context.json()).erreur || ''; } catch { /* réponse non lisible */ }
+  throw new Error(message || 'Serveur injoignable, réessayez.');
 }
 
 /**

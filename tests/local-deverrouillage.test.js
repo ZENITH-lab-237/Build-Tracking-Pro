@@ -103,6 +103,8 @@ const verif = (cond, msg) => { if (cond) { ok++; console.log('ok   ', msg); } el
   for (let i = 0; i < 5; i++) {
     if (!await page.locator('#form-deverrouillage').count()) break;
     await page.fill('#form-deverrouillage input[name=valeur]', '9999'); await page.click('#btn-deverrouiller');
+    // Le message de l'essai précédent est encore affiché : on attend la fin de CETTE vérification (bouton réactivé)
+    await page.waitForFunction(() => !document.querySelector('#btn-deverrouiller')?.disabled, null, { timeout: 20000 });
     await page.waitForSelector('#erreur-deverrouillage:not([hidden])', { timeout: 20000 });
   }
   verif((await page.locator('#erreur-deverrouillage').innerText()).includes('désactivé'), '5 erreurs : PIN désactivé');

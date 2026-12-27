@@ -122,6 +122,7 @@ histoire = [
   Paragraph('3. Après 5 erreurs, le compte est bloqué 5 minutes. Sans activité pendant 30 minutes, la session se ferme.', corps),
   Paragraph('4. Chacun peut changer son mot de passe dans « Mon compte » : le mot de passe de ce document ne marche alors plus. '
             'Pour une démonstration partagée, gardez les mots de passe d\'origine.', corps),
+  *([Paragraph('5. <b>Mot de passe oublié ?</b> Touchez ce lien sous le mot de passe : le <b>code de secours</b> est à la dernière page.', corps)] if donnees.get('codeSecours') else []),
 ]
 for pole, roles in POLES:
     lignes = [c for c in comptes if c['role'] in roles]
@@ -159,6 +160,25 @@ histoire += [Spacer(1, 12), encadre([
             'de mots de passe (ex. Bitwarden). Ne le partagez jamais par message. '
             'Créer une entreprise cliente est réservé à l\'espace concepteurs (document séparé).', corps),
 ])]
+# Code de secours (« Mot de passe oublié ? », provisoire) : seul sur la dernière page, à garder par le responsable
+if donnees.get('codeSecours'):
+    histoire += [
+      PageBreak(),
+      Paragraph('Code de secours', titre),
+      Paragraph('À garder pour vous. Ne remettez pas cette page aux testeurs.', sous),
+      Spacer(1, 12),
+      encadre([Paragraph('Code de secours : <font face="Mono-B" size="17">' + donnees['codeSecours'] + '</font>', S('cs', leading=24))],
+              fond=colors.HexColor('#e7f0fc'), bord=colors.HexColor('#1d5fb4')),
+      Spacer(1, 10), Paragraph('Changer un mot de passe oublié', h2)]
+    for txt in [
+      '1. Ouvrez l\'entreprise <b>DEMO</b>, puis touchez <b>« Mot de passe oublié ? »</b> sous le champ du mot de passe.',
+      '2. Saisissez l\'identifiant (ex. <b>dg</b>), le code de secours, puis deux fois le nouveau mot de passe.',
+      '3. Validez : l\'application se connecte directement. L\'ancien mot de passe ne marche plus et les autres appareils de ce compte sont déconnectés.',
+    ]:
+        histoire.append(Paragraph(txt, S('li2', spaceAfter=4)))
+    histoire += [Spacer(1, 10), encadre([
+      Paragraph('<b>Ce code ouvre tous les comptes de la démonstration</b>, y compris celui du directeur général. '
+                'Après 5 codes faux, attendez 15 minutes. Il ne marche pas pour les vraies entreprises, et cette possibilité sera retirée au lancement.', corps)])]
 sortie = 'prive/Identifiants_comptes_demo_Build_Tracking_Pro.pdf'
 doc = SimpleDocTemplate(sortie, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
                         title='Build Tracking Pro — Identifiants de démonstration', author='Build Tracking Pro')

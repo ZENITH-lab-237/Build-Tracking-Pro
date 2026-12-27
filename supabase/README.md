@@ -35,6 +35,23 @@ Les droits par rôle de l'assistant sont dans `functions/assistant-ia/droits.ts`
 en même temps (le test `local-assistant-droits` le vérifie), puis redéployer la fonction.
 Le serveur de démonstration n'a aucune clé : l'assistant y répond « pas encore configuré ».
 
+## « Mot de passe oublié ? » avec code de secours (version 0.21.6) — PROVISOIRE, À RETIRER AU LANCEMENT
+
+Démonstration (DEMO) seulement : sur l'écran de connexion, un nouveau mot de passe peut être choisi sans l'ancien,
+avec un **code de secours** de 8 chiffres gardé par le responsable (dernière page du PDF des identifiants).
+Fonction `functions-demo/mot-de-passe-oublie/index.ts` (`verify_jwt = false`) et sa base `base.sql` ; la fonction refuse
+de marcher ailleurs que sur le projet de démonstration. **Ne jamais l'installer en production** : un employé d'une vraie
+entreprise passe par sa direction (« Comptes »), et le DG par l'espace concepteurs.
+
+- Changer le code : `node scripts/generer-code-secours.mjs`, exécuter la commande SQL affichée, refaire le PDF.
+- Limites : 5 erreurs par adresse en 15 minutes, 30 par heure en tout. Trace : `compte.mdp_oublie` au journal d'audit.
+
+Pour le retirer :
+1. `js/serveur.js` : enlever `codeSecours: true` ; `natif/lib/config.dart` : enlever `codeSecours: true` ; nouvelle version.
+2. Supabase (démonstration) → Edge Functions : supprimer `mot-de-passe-oublie`.
+3. Exécuter les deux lignes `drop` à la fin de `base.sql`.
+4. Supprimer `tests/serveur-mot-de-passe-oublie.test.js` et l'étape correspondante de `natif/outils/essai_android.sh`.
+
 ## Cloudflare autour de Supabase (version 0.10) — À CONFIGURER
 
 **Anti-robot Turnstile** (widget « Build Tracking Pro », clé publique dans `js/antirobot.js`,

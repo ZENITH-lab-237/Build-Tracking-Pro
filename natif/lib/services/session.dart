@@ -437,6 +437,28 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// « Mot de passe oublié ? » (démonstration seulement) : nouveau mot de passe avec le CODE DE SECOURS.
+  /// Le serveur vérifie le code et change le mot de passe ; ensuite seulement, le compte gardé sur cet
+  /// appareil est mis à jour (l'ancien mot de passe n'y marche plus, le blocage après 5 erreurs est levé).
+  Future<void> reinitialiserAvecCodeSecours(String identifiant, String codeSecours, String nouveau) async {
+    final id = identifiant.trim().toLowerCase();
+    final code = codeSecours.replaceAll(RegExp(r'\D'), '');
+    if (id.isEmpty) throw ErreurSession('Saisissez votre identifiant.');
+    if (code.length != 8) throw ErreurSession('Le code de secours contient 8 chiffres.');
+    final probleme = _n.soliditeMotDePasse(nouveau);
+    if (probleme.isNotEmpty) throw ErreurSession(probleme);
+    try {
+      await _srv.motDePasseOublie(id, code, nouveau);
+    } on ErreurServeur catch (e) {
+      throw ErreurSession(e.message);
+    }
+    final u = _comptes.values.where((c) => c['identifiant'] == id).firstOrNull;
+    if (u == null) return;
+    _comptes[u['id'] as String] = {...u, 'mdp': _empreinte(nouveau), 'doitChangerMdp': false, 'tentativesEchouees': 0,
+      'bloqueJusqua': null, 'mdpModifieLe': DateTime.now().toUtc().toIso8601String()};
+    await _enregistrerComptes();
+  }
+
   bool verifierMotDePasse(String mdp) => utilisateur != null && _motDePasseJuste(_comptes[utilisateur!['id']] ?? utilisateur!, mdp);
 
   /* ================================ Profil et comptes venus du serveur ================================ */

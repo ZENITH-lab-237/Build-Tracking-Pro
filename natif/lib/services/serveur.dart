@@ -224,6 +224,13 @@ class ServeurBtp extends ChangeNotifier {
     }
   }
 
+  /// Nouveau mot de passe SANS l'ancien, avec le code de secours vérifié par le serveur (démonstration
+  /// seulement, fonction « mot-de-passe-oublie ») ; lève [ErreurServeur]
+  Future<void> motDePasseOublie(String identifiant, String codeSecours, String motDePasse) async {
+    if (!projet.codeSecours) throw ErreurServeur('Demandez une réinitialisation à la direction ou au support technique.');
+    await fonction('mot-de-passe-oublie', {'identifiant': identifiant, 'codeSecours': codeSecours, 'motDePasse': motDePasse});
+  }
+
   /* ------------------------------ Code entreprise ------------------------------ */
 
   /// Le code existe-t-il ? Renvoie {code, sigle, type}, null si inconnu ; lève [ErreurServeur] sinon

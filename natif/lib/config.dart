@@ -5,16 +5,19 @@
 /// Aucune clé secrète n'est jamais dans l'application.
 library;
 
-const versionApp = '0.21.4';
+const versionApp = '0.21.6';
 
 /// Un serveur Supabase (production ou démonstration)
 class Serveur {
-  const Serveur({required this.nom, required this.url, required this.cle, required this.antirobot});
+  const Serveur({required this.nom, required this.url, required this.cle, required this.antirobot, this.codeSecours = false});
   final String nom;
   final String url;
   final String cle;
   /// Connexion et code entreprise protégés par Cloudflare Turnstile
   final bool antirobot;
+  /// « Mot de passe oublié ? » avec le code de secours : PROVISOIRE, démonstration seulement.
+  /// À retirer au lancement (voir supabase/README.md). Ne jamais l'activer sur la production.
+  final bool codeSecours;
 }
 
 /// PRODUCTION : entreprises clientes et espace concepteurs (vraies données)
@@ -31,6 +34,7 @@ const demonstration = Serveur(
   url: 'https://jpuzsctvpphqaghncjvc.supabase.co',
   cle: 'sb_publishable_9OM1mCo52vseUnXPQvVQbQ_M1cvYTEK',
   antirobot: false,
+  codeSecours: true,
 );
 
 /// Serveur d'une entreprise (DEMO -> démonstration, toutes les autres -> production)
