@@ -14,7 +14,13 @@ mkdir -p "$ANDROID_AVD_HOME"; ECRAN=$(mktemp); ECHEC=0
 ok() { echo "ok     $1"; }
 ko() { echo "ÉCHEC  $1"; ECHEC=1; }
 
-lire() { adb shell uiautomator dump /sdcard/ecran.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ecran.xml > "$ECRAN" 2>/dev/null; }
+# Lit l'écran affiché. En cas d'échec, l'ancien contenu est effacé (sinon on croirait lire un écran périmé).
+LECTURE=
+lire() {
+  adb shell rm -f /sdcard/ecran.xml; : > "$ECRAN"
+  LECTURE=$(adb shell uiautomator dump /sdcard/ecran.xml 2>&1 | tr -d '\r')
+  adb exec-out cat /sdcard/ecran.xml 2>/dev/null | grep -a '<hierarchy' > "$ECRAN"
+}
 textes() { python3 - "$ECRAN" <<'PY'
 import re, sys, html
 t = open(sys.argv[1], encoding='utf-8', errors='replace').read()
@@ -40,10 +46,19 @@ if sys.argv[2].startswith('champ:'):
     if i < len(champs): print(*champs[i][1:])
 elif zones: print(*min(zones)[1:])
 PY
-  ); [ -n "$p" ] && adb shell input tap $p; }
+  ); [ -n "$p" ] && echo "       (appui sur « $1 » en $p)" && adb shell input tap $p
 bilan() {
-  echo "écran : $(textes)"
-  [ $ECHEC = 0 ] || adb logcat -d -t 400 | grep -E "flutter|AndroidRuntime|DEBUG|$PAQUET" | tail -60
+  echo "écran : $(textes) [lecture : $LECTURE]"
+  if [ $ECHEC != 0 ]; then
+    echo "clavier virtuel : $(adb shell dumpsys input_method | grep -oE 'mInputShown=[a-z]+' | head -1) ; fenêtre : $(adb shell dumpsys window | grep -E 'mCurrentFocus' | head -1)"
+    python3 - "$ECRAN" <<'PY'
+import re, sys
+for n in re.findall(r'<node [^>]*>', open(sys.argv[1], errors='replace').read()):
+    g = lambda k: (re.search(rf' {k}="([^"]*)"', n) or [0, ''])[1]
+    print('  ', g('class').split('.')[-1], repr(g('text') or g('content-desc'))[:70], g('bounds'))
+PY
+  fi
+  [ $ECHEC = 0 ] || adb logcat -d | grep -E "flutter|AndroidRuntime|DEBUG|Keystore|keystore|buildtracking" | grep -v uiautomator | tail -40
   adb emu kill >/dev/null 2>&1; exit $ECHEC
 }
 

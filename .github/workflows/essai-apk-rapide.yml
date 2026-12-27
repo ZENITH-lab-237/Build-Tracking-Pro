@@ -1,0 +1,21 @@
+# TEMPORAIRE : relance seulement l'essai Android avec le dernier APK construit (mise au point du script d'essai)
+name: Essai rapide de l'APK
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/essai-apk-rapide.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dernier APK construit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52033760202 -n BuildTrackingPro-Android -D sortie
+      - run: sudo chmod 666 /dev/kvm
+      - run: DIAGNOSTIC=1 bash natif/outils/essai_android.sh sortie/*.apk
