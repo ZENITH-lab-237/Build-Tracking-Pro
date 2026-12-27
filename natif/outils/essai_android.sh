@@ -10,12 +10,16 @@
 # n'existe pas (le serveur doit le refuser), relancer, désinstaller. Le texte de l'écran est lu par le
 # service d'accessibilité d'Android : les captures d'écran sont interdites par l'application (FLAG_SECURE).
 set -u
-APK=$1; VERROU=${2:-sans-code}; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
+APK=$1; VERROU=${2:-sans-code}; GPU=${GPU:-swiftshader_indirect}; EMULATEUR=0; PAQUET=cm.buildtrackingpro.app; IMAGE='system-images;android-34;google_apis;x86_64'
 SDK=${ANDROID_HOME:-/usr/local/lib/android/sdk}
 export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"; ECRAN=$(mktemp); ECHEC=0
 ok() { echo "ok     $1"; }
 ko() { echo "ÉCHEC  $1"; ECHEC=1; }
+
+# L'émulateur tourne-t-il encore ? S'il s'arrête tout seul, c'est une panne de l'essai, pas de l'application.
+vivant() { kill -0 "$EMULATEUR" 2>/dev/null; }
+adb() { vivant && timeout 120 adb "$@"; }
 
 # Lit l'écran affiché. En cas d'échec, l'ancien contenu est effacé (sinon on croirait lire un écran périmé).
 LECTURE=
@@ -31,7 +35,7 @@ print(' | '.join(dict.fromkeys(html.unescape(x).replace('\n', ' ') for x in re.f
 PY
 }
 # attendre <texte> <secondes> : le texte est-il affiché ?
-attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ]; do lire && grep -qi -- "$1" "$ECRAN" && return 0; sleep 1; done; return 1; }
+attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ] && vivant; do lire && grep -qi -- "$1" "$ECRAN" && return 0; sleep 1; done; return 1; }
 # toucher <texte> : appuie au centre du plus petit élément qui porte ce texte.
 # toucher champ:1 : appuie sur le 1er champ de saisie (Android ne donne pas le libellé des champs vides)
 toucher() {
@@ -52,6 +56,10 @@ PY
   ); [ -n "$p" ] && echo "       (appui sur « $1 » en $p)" && adb shell input tap $p
 }
 bilan() {
+  if ! vivant; then
+    echo "PANNE DE L'ESSAI : l'émulateur s'est arrêté tout seul (moteur d'affichage : $GPU). Résultat ni bon ni mauvais."
+    tail -25 emulateur.log; exit 2
+  fi
   echo "écran : $(textes) [lecture : $LECTURE]"
   if [ $ECHEC != 0 ]; then
     echo "clavier virtuel : $(adb shell dumpsys input_method | grep -oE 'mInputShown=[a-z]+' | head -1) ; fenêtre : $(adb shell dumpsys window | grep -E 'mCurrentFocus' | head -1)"
@@ -69,7 +77,8 @@ PY
 echo "Préparation du téléphone virtuel (Android 14)…"
 yes 2>/dev/null | sdkmanager --install platform-tools emulator "$IMAGE" >/dev/null 2>&1
 echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_6 --force >/dev/null 2>&1 || { echo "ÉCHEC  création du téléphone virtuel"; exit 1; }
-emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulateur.log 2>&1 &
+emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" -memory 3072 > emulateur.log 2>&1 &
+EMULATEUR=$!
 timeout 240 adb wait-for-device
 for _ in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "ÉCHEC  le téléphone virtuel ne démarre pas"; tail -20 emulateur.log; exit 1; }
