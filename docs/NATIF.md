@@ -5,7 +5,7 @@ Build Tracking Pro existe en trois versions qui partagent **les mêmes serveurs,
 | Version | Technologie | Où la trouver |
 |---|---|---|
 | Web (PWA) | JavaScript (modules ES), HTML, CSS | Cloudflare Pages / GitHub Pages |
-| **Windows** (`.exe`) | Flutter (Dart) + cœur de sécurité en **C** | GitHub Actions → « Applications natives » → artefact `BuildTrackingPro-Windows` |
+| **Windows** (`.exe`) | Flutter (Dart) + cœur de sécurité en **C** | GitHub Actions → « Applications natives » → artefact `BuildTrackingPro-Installation-Windows` |
 | **Android** (`.apk`) | Flutter (Dart) + cœur de sécurité en **C** | GitHub Actions → « Applications natives » → artefact `BuildTrackingPro-Android` |
 
 Une personne peut utiliser le téléphone le matin et l'ordinateur du bureau l'après-midi : elle retrouve les mêmes
@@ -117,7 +117,10 @@ Tout est construit par **GitHub Actions** (`.github/workflows/natif.yml`) à cha
 
 1. **Contrôles** : droits identiques au web, cœur C (AddressSanitizer), `flutter analyze`, `flutter test`, recherche de clés secrètes.
 2. **Android** : `flutter build apk --release --obfuscate` (Java 21) → artefact `BuildTrackingPro-Android`.
-3. **Windows** : `flutter build windows --release --obfuscate` → archive `BuildTrackingPro-Windows.zip`.
+3. **Windows** : `flutter build windows --release --obfuscate` → installateur
+   `BuildTrackingPro-Installation-x.y.z.exe` (Inno Setup, `windows/installateur/`), essayé pour de vrai par
+   `essayer.ps1` : installation, démarrage, contrôle de chaque étape, ouverture de DEMO sur le serveur, nouveau démarrage,
+   désinstallation. La même application existe en `.zip`.
 
 Sur un ordinateur de développement :
 
@@ -141,7 +144,8 @@ Captures d'écran (Linux, données fictives) : `outils/reconstruire_linux.sh lib
   Pour une version **signée** (mises à jour sans désinstaller), ajouter dans GitHub les secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` ;
   sans eux, l'APK est signé avec une clé de test.
-- **Windows** : décompresser l'archive et lancer `build_tracking_pro.exe` (Windows 10 ou 11, 64 bits).
+- **Windows** : lancer `BuildTrackingPro-Installation-x.y.z.exe` (Windows 10 ou 11, 64 bits). Pas besoin d'être
+  administrateur ; les composants Microsoft Visual C++ sont inclus.
   Windows SmartScreen peut avertir tant que l'application n'est pas signée par un certificat de développeur.
 
 ---

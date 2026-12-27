@@ -10,7 +10,7 @@ Lit prive/identifiants-demo.json et écrit prive/Identifiants_comptes_demo_Build
 Le dossier prive/ n'est JAMAIS publié (voir .gitignore).
 Police : DejaVu Sans (installée sur la plupart des Linux ; sinon adapter le chemin D ci-dessous).
 """
-import json, datetime
+import json, datetime, re
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
@@ -32,6 +32,8 @@ FILET = colors.HexColor('#d9dde3'); FOND = colors.HexColor('#f4f5f7'); ALERTE = 
 
 donnees = json.load(open('prive/identifiants-demo.json'))
 comptes = donnees['comptes']
+VERSION = re.search(r"VERSION_APP = '([^']+)'", open('js/version.js').read()).group(1)
+ADRESSE = 'https://build-tracking-pro.pages.dev'
 
 S = lambda name, **k: ParagraphStyle(name, fontName=k.pop('font', 'Sans'), fontSize=k.pop('size', 9.5), leading=k.pop('leading', 13), textColor=k.pop('color', ENCRE), **k)
 titre = S('t', font='Sans-B', size=20, leading=24)
@@ -55,14 +57,17 @@ ACCES = {
   'chef_chantier': 'Son chantier : rapport du jour, dépenses, demandes d\'achat, stock, réceptions, signalements',
   'qhse': 'Tous les chantiers : rapports (volet sécurité), traitement des signalements',
   'responsable_achats': 'Tous les chantiers : commandes fournisseurs, réceptions, catalogue des articles',
-  'magasinier': 'Ses chantiers : stock (entrées, sorties), réceptions, commandes, catalogue',
+  'magasinier': 'Ses chantiers : stock (entrées, sorties), réceptions, livraisons. Aucun montant visible',
   'responsable_materiel': 'Ses chantiers : demandes d\'achat, sorties de stock (carburant...), dépenses matériel',
+  'commercial': 'Ventes : clients, devis, commandes, factures, tarifs, bons de livraison',
+  'responsable_production': 'Produits finis : catalogue, production, stock, livraisons. Aucun prix visible',
   'equipe': 'Son chantier : consultation des rapports et envoi de signalements. Aucun montant visible',
 }
 POLES = [
   ('Direction et administration', ['dg', 'daf', 'comptable', 'secretaire']),
   ('Production', ['directeur_technique', 'directeur_travaux', 'conducteur', 'chef_chantier', 'qhse']),
   ('Logistique', ['responsable_achats', 'magasinier', 'responsable_materiel']),
+  ('Ventes et préfabrication', ['commercial', 'responsable_production']),
   ('Équipes de chantier', ['equipe']),
 ]
 
@@ -98,7 +103,7 @@ def encadre(paragraphes, fond=ALERTE, bord=colors.HexColor('#f0a51a')):
 date = datetime.date.today().strftime('%d/%m/%Y')
 histoire = [
   Paragraph('Build Tracking Pro', titre),
-  Paragraph(f'Identifiants des comptes de démonstration · version 0.3 · {date}', sous),
+  Paragraph(f'Identifiants des comptes de démonstration · version {VERSION} · {date}', sous),
   Spacer(1, 10),
   encadre([
     Paragraph('<b>Document confidentiel.</b> Toutes les personnes et les données de la démonstration sont <b>fictives</b>. '
@@ -111,13 +116,12 @@ histoire = [
                      '<font size="8.5" color="#5b6574">(demandé une seule fois par appareil, puis mémorisé automatiquement)</font>', corps)],
           fond=colors.HexColor('#e7f0fc'), bord=colors.HexColor('#1d5fb4')),
   Spacer(1, 6),
-  Paragraph('1. Ouvrez l\'application : <b>https://zenith-lab-237.github.io/Build-Tracking-Pro/</b> '
-            '(ou en local : http://localhost:8000).', corps),
+  Paragraph(f'1. Ouvrez l\'application à sa <b>nouvelle adresse</b> : <b>{ADRESSE}</b>', corps),
   Paragraph('2. Saisissez le <b>code entreprise DEMO</b> (première fois seulement), puis l\'<b>identifiant</b> et le <b>mot de passe</b> exactement comme écrits ci-dessous '
             '(majuscules et symboles comptent).', corps),
   Paragraph('3. Après 5 erreurs, le compte est bloqué 5 minutes. Sans activité pendant 30 minutes, la session se ferme.', corps),
-  Paragraph('4. Chacun peut changer son mot de passe dans « Mon compte ». Le bouton « Réinitialiser les données de démo » '
-            '(compte de maintenance) remet les mots de passe de ce document.', corps),
+  Paragraph('4. Chacun peut changer son mot de passe dans « Mon compte » : le mot de passe de ce document ne marche alors plus. '
+            'Pour une démonstration partagée, gardez les mots de passe d\'origine.', corps),
 ]
 for pole, roles in POLES:
     lignes = [c for c in comptes if c['role'] in roles]
@@ -131,18 +135,19 @@ histoire += [
   Paragraph('Réservé aux développeurs chargés de la maintenance et des mises à jour. Page à détacher et à conserver séparément.', sous),
   Spacer(1, 12),
 ]
-t = Table([[Paragraph('Code entreprise', cellB), Paragraph('DEMO (et toute entreprise cliente créée par ce compte)', S('m1', font='Mono-B', size=10, leading=13))],
+t = Table([[Paragraph('Code entreprise', cellB), Paragraph('DEMO', S('m1', font='Mono-B', size=10, leading=13))],
            [Paragraph('Identifiant', cellB), Paragraph(dev['identifiant'], S('m2', font='Mono-B', size=13, leading=16))],
            [Paragraph('Mot de passe', cellB), Paragraph(dev['motDePasse'].replace('&', '&amp;').replace('<', '&lt;'), S('m3', font='Mono-B', size=13, leading=16))],
            [Paragraph('Nom affiché', cellB), Paragraph(dev['nom'], cell)]], colWidths=[40 * mm, 134 * mm])
 t.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 1, ENCRE), ('LINEBELOW', (0, 0), (-1, -2), 0.4, FILET),
                        ('BACKGROUND', (0, 0), (0, -1), FOND), ('TOPPADDING', (0, 0), (-1, -1), 9), ('BOTTOMPADDING', (0, 0), (-1, -1), 9), ('LEFTPADDING', (0, 0), (-1, -1), 10)]))
-histoire += [t, Spacer(1, 12), Paragraph('Ce que permet ce compte', h2)]
+histoire += [t, Spacer(1, 8), Paragraph('<b>Double authentification obligatoire</b> : à la première connexion, un QR code s\'affiche. Scannez-le avec Google Authenticator, '
+                                       'Microsoft Authenticator ou 2FAS, puis saisissez le code à 6 chiffres. Un code est ensuite demandé à chaque connexion.', corps),
+             Spacer(1, 6), Paragraph('Ce que permet ce compte', h2)]
 for txt in [
   '<b>Maintenance</b> : version installée, état du réseau et du stockage du téléphone, file de synchronisation, erreurs techniques capturées.',
   '<b>Analyse d\'utilisation</b> : saisies par module et par personne sur 30 jours, utilisateurs actifs, connexions réussies et échouées.',
   '<b>Profil de l\'entreprise</b> : raison sociale, sigle, slogan, coordonnées, NIU, RCCM, <b>logo</b> et <b>couleur</b> de l\'interface.',
-  '<b>Entreprises clientes</b> : création d\'une nouvelle entreprise (code, raison sociale) avec l\'accès de son Directeur général ; ce compte de maintenance y est copié automatiquement.',
   '<b>Comptes utilisateurs</b> : création, modification, désactivation, déblocage et réinitialisation des mots de passe (avec le Directeur général, qui ne voit pas ce compte).',
   '<b>Sauvegarde et restauration</b> complètes, vidage du cache, réinitialisation des données de démonstration.',
   'Par principe du moindre privilège, ce compte <b>ne voit pas</b> les chiffres de l\'entreprise (budgets, marges, dépenses).',
@@ -151,12 +156,9 @@ for txt in [
 histoire += [Spacer(1, 12), encadre([
   Paragraph('<b>Recommandations de sécurité</b>', corps),
   Paragraph('Changez ce mot de passe dès la première connexion (« Mon compte » → « Changer mon mot de passe ») et rangez-le dans un gestionnaire '
-            'de mots de passe (ex. Bitwarden). Ne le partagez jamais par message. Prototype : la connexion se fait dans le navigateur ; '
-            'la vraie protection viendra de Firebase Authentication et des règles Firestore, à faire relire avant toute vraie donnée.', corps),
+            'de mots de passe (ex. Bitwarden). Ne le partagez jamais par message. '
+            'Créer une entreprise cliente est réservé à l\'espace concepteurs (document séparé).', corps),
 ])]
-histoire += [Spacer(1, 16), Paragraph('Régénérer tous les mots de passe : <font face="Mono">node scripts/generer-comptes-demo.mjs</font>, '
-                                      'puis refaire ce document et publier la nouvelle version de l\'application.', petit)]
-
 sortie = 'prive/Identifiants_comptes_demo_Build_Tracking_Pro.pdf'
 doc = SimpleDocTemplate(sortie, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
                         title='Build Tracking Pro — Identifiants de démonstration', author='Build Tracking Pro')

@@ -5,7 +5,7 @@
 /// Aucune clé secrète n'est jamais dans l'application.
 library;
 
-const versionApp = '0.21.0';
+const versionApp = '0.21.3';
 
 /// Un serveur Supabase (production ou démonstration)
 class Serveur {
