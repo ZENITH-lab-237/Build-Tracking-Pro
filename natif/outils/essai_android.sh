@@ -83,6 +83,12 @@ saisir() {
 }
 # Dernières lignes utiles du journal du téléphone (enregistré en continu : il survit à une panne de l'émulateur)
 journal() {
+  # Vie de l'application : démarrages, blocages (ANR), arrêts, passages au second plan, manque de mémoire
+  echo "--- vie de l'application"
+  grep -aE "(ActivityManager|ActivityTaskManager|WindowManager|InputDispatcher|lmkd|lowmemorykiller|Zygote|AppExitInfo|am_|wm_).*($PAQUET|nexuslauncher|ANR)|[Kk]illing .*$PAQUET" telephone.log | cut -c1-260 | tail -60
+  local pids; pids=$(grep -aoE "Start proc [0-9]+:$PAQUET" telephone.log | grep -oE '[0-9]+' | sort -u | paste -sd'|')
+  echo "--- messages de l'application (processus $pids)"
+  [ -z "$pids" ] || awk -v p="^($pids)$" '$3 ~ p && $5 != "D" && $5 != "V"' telephone.log | cut -c1-220 | tail -45
   echo "--- journal du téléphone"
   grep -aE " (F|E) |$PAQUET|flutter|FlutterSecureStorage|AESCipher|crash_dump|tombstone|am_crash|libc  " telephone.log | grep -avE "PrefCtrlList|SettingsPref|SettingsSearch|AccessibilityNode|AiAiEcho|GoogleApi|GmsClient|Finsky|TelephonyManager" | cut -c1-230 | tail -"${LIGNES:-70}"
 }
