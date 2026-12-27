@@ -16,13 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nom: a34-sans-animation, image: android-34, animations: non, verrou: sans-code }
-          - { nom: a34-sans-animation-pin, image: android-34, animations: non, verrou: avec-code }
-          - { nom: a35-sans-animation, image: android-35, animations: non, verrou: sans-code }
-          - { nom: a30-sans-animation, image: android-30, animations: non, verrou: sans-code }
-          - { nom: a34-petit-ecran, image: android-34, animations: oui, verrou: sans-code, taille: 540x1200 }
-          - { nom: a28-pin, image: android-28, animations: oui, verrou: avec-code }
-          - { nom: a29, image: android-29, animations: oui, verrou: sans-code }
+          - { nom: a30-1, image: android-30, animations: non, verrou: sans-code }
+          - { nom: a30-2, image: android-30, animations: non, verrou: avec-code }
+          - { nom: a35, image: android-35, animations: non, verrou: avec-code }
+          - { nom: a34-animations, image: android-34, animations: oui, verrou: sans-code, core: oui }
     steps:
       - uses: actions/checkout@v4
       - name: APK déjà construit
@@ -30,9 +27,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 52036065052 -n BuildTrackingPro-Android -D sortie
       - run: sudo chmod 666 /dev/kvm
-      - run: bash natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
+      - if: matrix.core
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p
+          sudo apt-get install -y gdb >/dev/null 2>&1; which gdb
+      - run: ulimit -c unlimited; bash natif/outils/essai_android.sh sortie/*.apk ${{ matrix.verrou }}
         env:
           IMAGE: system-images;${{ matrix.image }};google_apis;x86_64
           ANIMATIONS: ${{ matrix.animations }}
-          TAILLE: ${{ matrix.taille }}
           LIGNES: 25

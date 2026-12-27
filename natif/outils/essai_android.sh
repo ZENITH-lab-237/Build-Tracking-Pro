@@ -35,7 +35,12 @@ print(' | '.join(dict.fromkeys(html.unescape(x).replace('\n', ' ') for x in re.f
 PY
 }
 # attendre <texte> <secondes> : le texte est-il affiché ?
-attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ] && vivant; do lire && grep -qi -- "$1" "$ECRAN" && return 0; sleep 1; done; return 1; }
+attendre() { local fin=$((SECONDS + $2)); while [ $SECONDS -lt $fin ] && vivant; do
+    lire && grep -qi -- "$1" "$ECRAN" && return 0
+    # Alerte « le lanceur d'Android ne répond pas » (machine lente) : la fermer, comme une vraie personne
+    grep -q "Launcher isn&apos;t responding\|Launcher isn't responding" "$ECRAN" && toucher 'Wait'
+    sleep 1
+  done; return 1; }
 # toucher <texte> : appuie au centre du plus petit élément qui porte ce texte.
 # toucher champ:1 : appuie sur le 1er champ de saisie (Android ne donne pas le libellé des champs vides)
 toucher() {
@@ -63,6 +68,8 @@ journal() {
 bilan() {
   if ! vivant; then
     echo "PANNE DE L'ESSAI : l'émulateur s'est arrêté tout seul (moteur d'affichage : $GPU). Résultat ni bon ni mauvais."
+    c=$(ls -t /tmp/core.* 2>/dev/null | head -1)
+    [ -z "$c" ] || { echo "--- plantage de l'émulateur"; gdb -batch -ex 'bt 14' "$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" "$c" 2>/dev/null | grep '^#' | cut -c1-200; }
     tail -4 emulateur.log; sudo dmesg 2>/dev/null | grep -i "segfault\|general protection\|oom" | tail -5; journal; exit 2
   fi
   echo "écran : $(textes) [lecture : $LECTURE]"
@@ -118,6 +125,9 @@ attendre 'incorrect' 40 && ok 'compte inconnu refusé par le serveur, message af
 adb shell am force-stop "$PAQUET"; sleep 1; adb shell am start -W -n "$PAQUET/.MainActivity" >/dev/null
 attendre 'Se connecter' 60 && ok 'démarrage suivant : réglages chiffrés relus' || ko 'réglages perdus au redémarrage'
 
-adb logcat -d | grep -qE "Process: $PAQUET|Fatal signal.*(buildtracking|$PAQUET)|ANR in $PAQUET|E flutter " && ko 'erreur grave dans le journal du téléphone' || ok 'aucun plantage dans le journal du téléphone'
+sleep 2; GRAVES="Process: $PAQUET|Fatal signal.*(buildtracking|$PAQUET)|ANR in $PAQUET|E flutter "
+if grep -aqE "$GRAVES" telephone.log; then
+  ko 'erreur grave dans le journal du téléphone :'; grep -aE -A14 "$GRAVES" telephone.log | cut -c1-240 | head -60
+else ok 'aucun plantage dans le journal du téléphone'; fi
 adb uninstall "$PAQUET" | grep -q Success && ok 'désinstallation propre' || ko 'désinstallation'
 bilan
