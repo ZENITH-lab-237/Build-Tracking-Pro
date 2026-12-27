@@ -18,7 +18,7 @@ jobs:
   controles:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Syntaxe JavaScript
         run: |
@@ -53,6 +53,6 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Analyse Semgrep (XSS, injections, secrets...) — rapport informatif, ne bloque pas
         run: semgrep scan --config p/javascript --config p/secrets --exclude js/vendor --exclude tests
