@@ -6,7 +6,7 @@
  *
  * Ce script :
  *   1. tire au sort un mot de passe FORT pour chaque compte ;
- *   2. calcule son "empreinte" (hachage PBKDF2-SHA256, 100 000 itérations, sel aléatoire) ;
+ *   2. calcule son "empreinte" (hachage PBKDF2-SHA256, 600 000 itérations, sel aléatoire) ;
  *   3. écrit js/comptes-demo.js  -> contient SEULEMENT les empreintes (peut être publié) ;
  *   4. écrit prive/identifiants-demo.json -> contient les mots de passe EN CLAIR.
  *      Le dossier prive/ est exclu de Git (.gitignore) : ne jamais le publier.
@@ -21,8 +21,8 @@
 import { randomBytes, randomInt, pbkdf2Sync } from 'node:crypto';
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 
-// Peut être inférieur à js/auth.js (ITERATIONS_PBKDF2) : l'application recalcule l'empreinte à la 1re connexion
-const ITERATIONS = 100_000;
+// Même niveau que js/auth.js (ITERATIONS_PBKDF2) : ces empreintes sont publiées avec l'application
+const ITERATIONS = 600_000;
 
 /**
  * Comptes de toutes les fonctions de l'entreprise (personnes FICTIVES).
@@ -54,19 +54,23 @@ const COMPTES = [
   { id: 'u_eq3',   identifiant: 'equipe.tabi',      nom: 'Odile Tabi',        fonction: 'Électricienne',                       role: 'equipe',             chantiers: ['ch_2'] },
   { id: 'u_eq4',   identifiant: 'equipe.ndongo',    nom: 'Martin Ndongo',     fonction: 'Ouvrier journalier',                  role: 'equipe',             chantiers: ['ch_3'] },
   // Compte privé de maintenance : réservé aux développeurs (pas d'accès aux chiffres sensibles)
-  { id: 'u_dev',   identifiant: 'dev.maintenance',  nom: 'Équipe technique',  fonction: 'Maintenance et développement',        role: 'developpeur',        chantiers: [], longueur: 18 },
+  { id: 'u_dev',   identifiant: 'dev.maintenance',  nom: 'Équipe technique',  fonction: 'Maintenance et développement',        role: 'developpeur',        chantiers: [], groupes: 3 },
 ];
 
-/** Mot de passe fort et lisible : sans caractères ambigus (0/O, 1/l/I) */
-function motDePasse(longueur = 12) {
-  const minus = 'abcdefghjkmnpqrstuvwxyz', majus = 'ABCDEFGHJKLMNPQRSTUVWXYZ', chiffres = '23456789', symboles = '@#%+=!?';
-  const tous = minus + majus + chiffres + symboles;
-  // Au moins un caractère de chaque type, puis le reste au hasard
-  const car = [minus, majus, chiffres, symboles].map((s) => s[randomInt(s.length)]);
-  while (car.length < longueur) car.push(tous[randomInt(tous.length)]);
-  // Mélange (Fisher-Yates)
-  for (let i = car.length - 1; i > 0; i--) { const j = randomInt(i + 1); [car[i], car[j]] = [car[j], car[i]]; }
-  return car.join('');
+/**
+ * Mot de passe FACILE À TAPER et pourtant fort, ex. « Kobadu-timevo-47 » : des syllabes tirées au sort,
+ * une seule majuscule (au début), des tirets et deux chiffres. Pas de caractère ambigu (0/O, 1/l/I) ni
+ * de symbole difficile à trouver sur un téléphone. Avec 2 groupes : 60^6 x 64, soit plus de 41 bits,
+ * et l'empreinte publiée demande 600 000 calculs par essai.
+ */
+const SYLLABES = [...'bdfgkmnprstv'].flatMap((c) => [...'aeiou'].map((v) => c + v));
+const A_EVITER = /kaka|pipi|popo|kuku|bite|pute|puta|nike|nega|nego|nigo|sida|gode|pede|fuku|kona|kone/;
+function motDePasse(groupes = 2) {
+  const groupe = () => Array.from({ length: 3 }, () => SYLLABES[randomInt(SYLLABES.length)]).join('');
+  const mots = Array.from({ length: groupes }, groupe);
+  if (A_EVITER.test(mots.join('')) || new Set(mots).size !== groupes) return motDePasse(groupes);
+  const texte = mots.join('-');
+  return `${texte[0].toUpperCase()}${texte.slice(1)}-${randomInt(2, 10)}${randomInt(2, 10)}`;
 }
 
 const ajouter = process.argv.includes('--ajouter');
@@ -78,9 +82,9 @@ if (ajouter && existsSync('prive/identifiants-demo.json')) {
   prives = JSON.parse(readFileSync('prive/identifiants-demo.json', 'utf8')).comptes;
 }
 const existants = new Set(publics.map((c) => c.id));
-for (const { longueur, ...compte } of COMPTES) {
+for (const { groupes, ...compte } of COMPTES) {
   if (existants.has(compte.id)) continue;
-  const mdp = motDePasse(longueur || 12);
+  const mdp = motDePasse(groupes || 2);
   const sel = randomBytes(16);
   const hash = pbkdf2Sync(mdp, sel, ITERATIONS, 32, 'sha256');
   publics.push({
