@@ -3,7 +3,7 @@ name: Essai rapide de l'APK
 on:
   push:
     branches: ['claude/**']
-    paths: ['.github/workflows/essai-apk-rapide.yml']
+    paths: ['.github/workflows/essai-apk-rapide.yml', 'natif/outils/essai_android.sh']
 permissions:
   contents: read
   actions: read

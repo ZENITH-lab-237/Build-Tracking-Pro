@@ -47,6 +47,7 @@ if sys.argv[2].startswith('champ:'):
 elif zones: print(*min(zones)[1:])
 PY
   ); [ -n "$p" ] && echo "       (appui sur « $1 » en $p)" && adb shell input tap $p
+}
 bilan() {
   echo "écran : $(textes) [lecture : $LECTURE]"
   if [ $ECHEC != 0 ]; then
